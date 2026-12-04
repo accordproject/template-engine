@@ -699,6 +699,14 @@ export class TemplateMarkInterpreter {
     userLogic?: CompiledUserLogic;
     compilers: Map<string, Promise<TemplateMarkToJavaScriptCompiler>> = new Map();
 
+    /**
+     * Creates a template engine
+     * @param {ModelManager} modelManager the model manager for the template
+     * @param {object} clauseLibrary the clause library
+     * @param {string} [templateConceptFqn] the fully qualified name of the template concept
+     * @param {CompiledUserLogic} [userLogic] the compiled logic/logic.ts, whose top-level
+     * helpers formulas may call; see TemplateArchiveProcessor.compileUserLogicForDraft()
+     */
     constructor(modelManager: ModelManager, clauseLibrary: object, templateConceptFqn?: string, userLogic?: CompiledUserLogic) {
         this.modelManager = modelManager;
         this.clauseLibrary = clauseLibrary;
