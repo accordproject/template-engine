@@ -221,6 +221,47 @@ Notes on browser limitations:
 The browser bundle is exercised by the Playwright tests in the `e2e/` workspace, which load
 `umd/template-engine.js` into a headless Chromium and run a real `generate()`.
 
+## Evaluating compiled template logic
+
+Applications that evaluate the JavaScript emitted by the template compiler can use
+`prepareUserLogicForEvaluation` instead of stripping module syntax or identifying
+classes themselves:
+
+```typescript
+import { prepareUserLogicForEvaluation } from '@accordproject/template-engine';
+
+const { code, className } = await prepareUserLogicForEvaluation(compiledJs);
+// Only evaluate trusted code, or run this inside the application's sandbox.
+const Logic = new Function(`${code}\nreturn ${className};`)();
+const logic = new Logic();
+```
+
+The helper requires exactly one named, top-level class directly extending
+`TemplateLogic` (or `namespace.TemplateLogic`); missing, anonymous or multiple
+candidates produce an error. The runtime base class must be in the compiled output
+or supplied by the evaluator. Class expressions and indirect subclasses are not
+entry-point candidates.
+
+`stripModuleSyntax(compiledJs)` is also exported for formula preludes that do not
+need a class entry point. Both helpers are asynchronous and load the existing
+TypeScript parser lazily. They remove static imports and export lists and strip
+export modifiers while preserving comments (including JSDoc) and literal contents.
+Exported class and function declarations are retained, and dynamic `import()`
+expressions are left unchanged.
+
+The helpers intentionally handle default-export expressions differently:
+
+- `stripModuleSyntax()` discards `export default expression;`, preserving the
+  existing formula-prelude behavior.
+- `prepareUserLogicForEvaluation()` retains the expression as a parenthesized
+  expression statement. Its side effects occur when the caller evaluates the
+  returned code, matching the playground's existing behavior. Preparing the code
+  does not execute it.
+
+Neither helper resolves imported bindings, validates arbitrary JavaScript or
+provides a security sandbox. Callers remain responsible for dependencies and safe
+evaluation.
+
 ## LLM providers
 
 The optional [LLM executor](docs/llm-executor.md) talks to providers through their official

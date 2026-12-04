@@ -25,3 +25,6 @@ export * from './utils';
 // model -> template -> agreement flow (and so consumers share one concerto instance).
 export { ModelManager } from '@accordproject/concerto-core';
 export { TemplateMarkTransformer } from '@accordproject/markdown-template';
+
+export { stripModuleSyntax, prepareUserLogicForEvaluation } from './UserLogic';
+export type { EvaluableUserLogic } from './UserLogic';
