@@ -30,4 +30,8 @@ describe('TemplateArchiveProcessor - no logic template', () => {
             .rejects.toThrow('No executable logic found and LLM fallback is disabled');
     });
 
+    test('should return undefined from compileUserLogicForDraft if template has no TypeScript logic (#231)', async () => {
+        await expect(processor.compileUserLogicForDraft()).resolves.toBeUndefined();
+    });
+
 });
