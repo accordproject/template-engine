@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+import type { Node } from 'typescript';
 import { ModelManager } from '@accordproject/concerto-core';
 import { TypeScriptToJavaScriptCompiler } from './TypeScriptToJavaScriptCompiler';
 
@@ -66,30 +67,79 @@ export async function compileUserLogic(
  * @returns {Promise<CompiledUserLogic>} the compiled user logic
  */
 export async function toCompiledUserLogic(source: string, compiledJs: string): Promise<CompiledUserLogic> {
-    const prelude = stripModuleSyntax(compiledJs);
+    const prelude = await stripModuleSyntax(compiledJs);
     const symbols = await extractTopLevelSymbols(source);
     return { source, compiledJs, symbols, prelude };
 }
 
+type TypeScript = typeof import('typescript');
+
+async function loadTypeScript(): Promise<TypeScript> {
+    const tsImport = await import('typescript');
+    return ('default' in tsImport && tsImport.default ? tsImport.default : tsImport);
+}
+
 /**
- * Removes top-level `import` statements and the `export` keyword from
- * JS source so that the remaining declarations can be evaluated inside
- * a function body via `new Function(...)`. The compiled output of
- * logic.ts is an ES module; both `import` and `export` are syntax
- * errors inside a `new Function` body.
- * @param {string} js the JavaScript source
- * @returns {string} the JavaScript without module syntax
+ * Removes static imports and export syntax from the compiler's ESM output for
+ * the internal formula helper prelude. Imported bindings must be supplied by the
+ * evaluator. Dynamic import() expressions are left intact. As in the original
+ * formula prelude, default-export assignments are discarded, not evaluated;
+ * exported declarations (including named default declarations) are retained.
+ * Comments, literals and unrelated source text are preserved without printing
+ * the AST. This does not sandbox the code or resolve its dependencies.
+ * @param {string} js the compiled JavaScript source (ESM)
+ * @returns {Promise<string>} JavaScript without static module syntax
  */
-export function stripModuleSyntax(js: string): string {
-    let result = js;
-    // Drop import statements (single or multi-line).
-    result = result.replace(/^[ \t]*import[\s\S]*?(?:;|\n)/gm, '');
-    // Drop `export default <expr>;` lines entirely.
-    result = result.replace(/^[ \t]*export\s+default\s+[^;\n]*;?\s*$/gm, '');
-    // Strip a leading `export ` keyword from declarations
-    // (`export function`, `export class`, `export const`, ...).
-    result = result.replace(/^[ \t]*export\s+(?=(?:async\s+)?(?:abstract\s+)?(?:function|class|const|let|var|interface|type|enum)\b)/gm, '');
-    return result;
+export async function stripModuleSyntax(js: string): Promise<string> {
+    const ts = await loadTypeScript();
+    const sourceFile = ts.createSourceFile('logic.js', js, ts.ScriptTarget.ES2022, false, ts.ScriptKind.JS);
+    const edits: Array<{ start: number; end: number; text: string }> = [];
+    const removeToken = (node: Node, text = '') => {
+        edits.push({ start: node.getStart(sourceFile), end: node.getEnd(), text });
+    };
+    const tokens = (node: Node): Node[] => {
+        // getChildren() includes parsed JSDoc metadata. None of its descendants
+        // are executable tokens, and editing them would corrupt the comment.
+        if (ts.isJSDoc(node)) {
+            return [];
+        }
+        return ts.isToken(node) ? [node] : node.getChildren(sourceFile).flatMap(tokens);
+    };
+
+    for (const statement of sourceFile.statements) {
+        if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement) || ts.isExportAssignment(statement)) {
+            // getStart() excludes leading trivia, including JSDoc. Anchor the
+            // separator to the actual module keyword, never to comment tokens.
+            const start = statement.getStart(sourceFile);
+            for (const token of tokens(statement)) {
+                removeToken(token, token.getStart(sourceFile) === start ? ';' : '');
+            }
+        }
+        else if (ts.canHaveModifiers(statement)) {
+            const modifiers = ts.getModifiers(statement);
+            for (const modifier of modifiers || []) {
+                if (modifier.kind === ts.SyntaxKind.ExportKeyword || modifier.kind === ts.SyntaxKind.DefaultKeyword) {
+                    removeToken(modifier);
+                }
+            }
+            if ((ts.isClassDeclaration(statement) || ts.isFunctionDeclaration(statement)) && !statement.name &&
+                modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.DefaultKeyword)) {
+                // An anonymous default declaration needs expression parentheses
+                // once its export/default modifiers have been removed.
+                const keyword = statement.getChildren(sourceFile).find(node =>
+                    node.kind === ts.SyntaxKind.ClassKeyword || node.kind === ts.SyntaxKind.FunctionKeyword);
+                // Include async in the parentheses for anonymous async functions.
+                const start = modifiers.find(modifier => modifier.kind === ts.SyntaxKind.AsyncKeyword)?.getStart(sourceFile)
+                    ?? keyword!.getStart(sourceFile);
+                edits.push({ start, end: start, text: ';(' });
+                edits.push({ start: statement.end, end: statement.end, text: ');' });
+            }
+        }
+    }
+    for (const { start, end, text } of edits.sort((a, b) => b.start - a.start)) {
+        js = js.slice(0, start) + text + js.slice(end);
+    }
+    return js;
 }
 
 /**
@@ -100,8 +150,7 @@ export function stripModuleSyntax(js: string): string {
  * @returns {Promise<string[]>} the declared names
  */
 export async function extractTopLevelSymbols(source: string): Promise<string[]> {
-    const tsImport = await import('typescript');
-    const ts = ('default' in tsImport && tsImport.default ? tsImport.default : tsImport);
+    const ts = await loadTypeScript();
     const sourceFile = ts.createSourceFile('logic.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     const names = new Set<string>();
     for (const statement of sourceFile.statements) {
