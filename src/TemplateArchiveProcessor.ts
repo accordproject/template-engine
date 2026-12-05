@@ -268,6 +268,10 @@ export class TemplateArchiveProcessor {
         }
     }
 
+    /**
+     * Accepts null or undefined data. Rejects resources whose type is neither the
+     * selected template model nor a subtype.
+     */
     private validateTemplateData(serializer: Serializer, data: any): void {
         if (data === undefined || data === null) {
             return;
