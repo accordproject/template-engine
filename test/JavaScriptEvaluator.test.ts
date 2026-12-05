@@ -133,8 +133,11 @@ describe('javascript evaluator', () => {
 });
 
 describe('javascript evaluator in-process error normalization', () => {
-    test('preserves exact Error reference equality through evaluation', async () => {
-        const originalError = new TypeError('original failure');
+    test('preserves the exact TypeError and its property descriptors', async () => {
+        const cause = new Error('root cause');
+        const originalError = Object.assign(new TypeError('original failure'), { code: 'ERR_ORIGINAL' });
+        Object.defineProperty(originalError, 'cause', { value: cause, writable: true, configurable: true });
+        const descriptors = Object.getOwnPropertyDescriptors(originalError);
 
         const promise = javaScriptEvaluator.evalDangerously({
             code: 'throw err;',
@@ -142,9 +145,9 @@ describe('javascript evaluator in-process error normalization', () => {
             arguments: [originalError]
         });
 
-        const caught = await promise.catch(error => error);
-
-        expect(caught).toBe(originalError);
+        await expect(promise).rejects.toBe(originalError);
+        expect(Object.getOwnPropertyDescriptors(originalError)).toEqual(descriptors);
+        expect(Object.getOwnPropertyDescriptor(originalError, 'cause')?.value).toBe(cause);
     });
 
     test('preserves standard Error instance, message, and stack trace', async () => {
@@ -233,16 +236,21 @@ describe('javascript evaluator in-process error normalization', () => {
     });
 
     test('normalizes plain object with message property and preserves it as cause', async () => {
+        const thrown = { message: 'custom object error', stack: 'original object stack', code: 'ERR_CUSTOM' };
         const promise = javaScriptEvaluator.evalDangerously({
-            code: 'throw { message: "custom object error", code: "ERR_CUSTOM" };',
-            argumentNames: [],
-            arguments: []
+            code: 'throw err;',
+            argumentNames: ['err'],
+            arguments: [thrown]
         });
 
         await expect(promise).rejects.toBeInstanceOf(Error);
         const err = await promise.catch(e => e);
         expect(err.message).toBe('custom object error');
-        expect(err.cause).toEqual({ message: 'custom object error', code: 'ERR_CUSTOM' });
+        expect(err.stack).toBe('original object stack');
+        expect(err.cause).toBe(thrown);
+        expect(Object.getOwnPropertyDescriptor(err, 'cause')).toEqual({
+            value: thrown, enumerable: false, writable: true, configurable: true
+        });
     });
 
     test('safely normalizes hostile objects with throwing getters', async () => {
@@ -255,19 +263,6 @@ describe('javascript evaluator in-process error normalization', () => {
         await expect(promise).rejects.toBeInstanceOf(Error);
         const err = await promise.catch(e => e);
         expect(err.message).toBe('[Unserializable value]');
-    });
-
-    test('retains enumerable message and stack so JSON.stringify serializes diagnostics', async () => {
-        const promise = javaScriptEvaluator.evalDangerously({
-            code: 'throw new Error("serializable diagnostic");',
-            argumentNames: [],
-            arguments: []
-        });
-
-        const err = await promise.catch(e => e);
-        const json = JSON.stringify(err);
-        expect(json).toContain('"message":"serializable diagnostic"');
-        expect(json).toContain('"stack"');
     });
 
     test('normalizes compilation SyntaxError from new Function', async () => {

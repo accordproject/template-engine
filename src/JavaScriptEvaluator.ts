@@ -81,12 +81,6 @@ type TemplateLogicClassConstructor = () => void;
 
 function safeString(val: unknown): string {
     try {
-        if (typeof val === 'string') {
-            return val;
-        }
-        if (typeof val === 'symbol') {
-            return val.toString();
-        }
         return String(val);
     } catch {
         return '[Unserializable value]';
@@ -94,47 +88,34 @@ function safeString(val: unknown): string {
 }
 
 function toError(err: unknown): Error {
-    let error: Error;
     if (err instanceof Error) {
-        error = err;
-    } else if (typeof err === 'object' && err !== null) {
-        let customMessage: string | undefined;
-        try {
-            if ('message' in err && typeof (err as any).message === 'string') {
-                customMessage = (err as any).message;
-            }
-        } catch {
-            // getter threw
-        }
-        if (customMessage !== undefined) {
-            error = new Error(customMessage);
-            (error as any).cause = err;
-            try {
-                if ('stack' in err && typeof (err as any).stack === 'string') {
-                    error.stack = (err as any).stack;
-                }
-            } catch {
-                // getter threw
-            }
-        } else {
-            const msg = safeString(err);
-            error = new Error(msg);
-            (error as any).cause = err;
-        }
-    } else {
-        error = new Error(safeString(err));
+        return err;
+    }
+    if (typeof err !== 'object' || err === null) {
+        return new Error(safeString(err));
     }
 
+    const thrown = err as { message?: unknown; stack?: unknown };
+    let message: string | undefined;
     try {
-        Object.defineProperty(error, 'message', { value: error.message, enumerable: true, writable: true, configurable: true });
+        const value = thrown.message;
+        if (typeof value === 'string') {
+            message = value;
+        }
     } catch {
-        // ignore if frozen
+        // Fall back to string conversion if the getter throws.
     }
-    if (error.stack) {
+
+    const error = new Error(message ?? safeString(err));
+    Object.defineProperty(error, 'cause', { value: err, enumerable: false, writable: true, configurable: true });
+    if (message !== undefined) {
         try {
-            Object.defineProperty(error, 'stack', { value: error.stack, enumerable: true, writable: true, configurable: true });
+            const stack = thrown.stack;
+            if (typeof stack === 'string') {
+                error.stack = stack;
+            }
         } catch {
-            // ignore if frozen
+            // Keep the wrapper's stack if the getter throws.
         }
     }
     return error;

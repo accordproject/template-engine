@@ -44,6 +44,49 @@ const MONEY_MODEL_FILES = [
 
 describe('templatemark interpreter', () => {
     jest.setTimeout(30000);
+
+    describe('formula error reporting', () => {
+        function evaluateFormula(code: string, childProcessJavaScriptEvaluation = false) {
+            const modelManager = new ModelManager();
+            modelManager.addCTOModel(`namespace formulaerror@1.0.0
+@template
+concept TemplateData {
+    o String name
+}`);
+            const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate(
+                { content: `{{% ${code} %}}` }, modelManager, 'contract');
+            return new TemplateMarkInterpreter(modelManager, {}).generate(
+                templateMark, { $class: 'formulaerror@1.0.0.TemplateData', name: 'Alice' },
+                { childProcessJavaScriptEvaluation });
+        }
+
+        test.each([
+            ['circular', 'const failure = { message: "circular failure", self: {} }; failure.self = failure; throw failure;'],
+            ['BigInt', 'throw { message: "BigInt failure", amount: 1n };'],
+        ])('reports the original message for a %s thrown object', async (kind, code) => {
+            await expect(evaluateFormula(code)).rejects.toThrow(`Caught error {"message":"${kind} failure"`);
+        });
+
+        test('preserves the message, stack, expression and arguments of an in-process formula error', async () => {
+            const code = 'throw new TypeError("formula failure");';
+            const result = evaluateFormula(code);
+            await expect(result).rejects.toThrow('"message":"formula failure"');
+            await expect(result).rejects.toThrow('"stack":"TypeError: formula failure');
+            await expect(result).rejects.toThrow(code);
+            await expect(result).rejects.toThrow('with arguments [{"$class":"formulaerror@1.0.0.TemplateData","name":"Alice"}');
+        });
+
+        test('reports a primitive thrown by an in-process formula', async () => {
+            await expect(evaluateFormula('throw "string formula failure";')).rejects.toThrow(
+                'Caught error {"message":"string formula failure"');
+        });
+
+        test('reports the serialized child-process failure with its message', async () => {
+            await expect(evaluateFormula('throw new Error("worker formula failure");', true)).rejects.toThrow(
+                /Caught error \{"code":1,"result":\{"message":"Error: worker formula failure"\},"elapsed":\d+\} evaluating/);
+        });
+    });
+
     const goodTemplates: Array<{ name: string, content: string }> = readdirSync(GOOD_TEMPLATES_ROOT).map(dir => {
         return {
             name: dir,
