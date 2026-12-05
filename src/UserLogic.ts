@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import type { Node, SourceFile } from 'typescript';
+import type { Node } from 'typescript';
 import { ModelManager } from '@accordproject/concerto-core';
 import { TypeScriptToJavaScriptCompiler } from './TypeScriptToJavaScriptCompiler';
 
@@ -72,12 +72,6 @@ export async function toCompiledUserLogic(source: string, compiledJs: string): P
     return { source, compiledJs, symbols, prelude };
 }
 
-/** JavaScript ready for function-body evaluation, and its TemplateLogic subclass. */
-export type EvaluableUserLogic = {
-    code: string;
-    className: string;
-};
-
 type TypeScript = typeof import('typescript');
 
 async function loadTypeScript(): Promise<TypeScript> {
@@ -85,15 +79,9 @@ async function loadTypeScript(): Promise<TypeScript> {
     return ('default' in tsImport && tsImport.default ? tsImport.default : tsImport);
 }
 
-async function parseCompiledJavaScript(js: string): Promise<{ ts: TypeScript; sourceFile: SourceFile }> {
-    const ts = await loadTypeScript();
-    const sourceFile = ts.createSourceFile('logic.js', js, ts.ScriptTarget.ES2022, false, ts.ScriptKind.JS);
-    return { ts, sourceFile };
-}
-
 /**
- * Removes static imports and export syntax from valid compiled JavaScript for
- * evaluation inside a function body. Imported bindings must be supplied by the
+ * Removes static imports and export syntax from the compiler's ESM output for
+ * the internal formula helper prelude. Imported bindings must be supplied by the
  * evaluator. Dynamic import() expressions are left intact. As in the original
  * formula prelude, default-export assignments are discarded, not evaluated;
  * exported declarations (including named default declarations) are retained.
@@ -103,16 +91,8 @@ async function parseCompiledJavaScript(js: string): Promise<{ ts: TypeScript; so
  * @returns {Promise<string>} JavaScript without static module syntax
  */
 export async function stripModuleSyntax(js: string): Promise<string> {
-    const { ts, sourceFile } = await parseCompiledJavaScript(js);
-    return stripParsedModuleSyntax(js, ts, sourceFile, 'discard');
-}
-
-function stripParsedModuleSyntax(
-    js: string,
-    ts: TypeScript,
-    sourceFile: SourceFile,
-    defaultExport: 'discard' | 'preserve',
-): string {
+    const ts = await loadTypeScript();
+    const sourceFile = ts.createSourceFile('logic.js', js, ts.ScriptTarget.ES2022, false, ts.ScriptKind.JS);
     const edits: Array<{ start: number; end: number; text: string }> = [];
     const removeToken = (node: Node, text = '') => {
         edits.push({ start: node.getStart(sourceFile), end: node.getEnd(), text });
@@ -127,23 +107,7 @@ function stripParsedModuleSyntax(
     };
 
     for (const statement of sourceFile.statements) {
-        if (ts.isExportAssignment(statement) && !statement.isExportEquals && defaultExport === 'preserve') {
-            // Retain the expression for consumers such as the playground. The
-            // separator prevents joining the preceding statement; parentheses
-            // also make object literals valid expression statements.
-            for (const token of statement.getChildren(sourceFile)) {
-                if (token.kind === ts.SyntaxKind.ExportKeyword) {
-                    removeToken(token, ';(');
-                }
-                else if (token.kind === ts.SyntaxKind.DefaultKeyword) {
-                    removeToken(token);
-                }
-            }
-            const end = statement.expression.end;
-            const hasSemicolon = statement.getLastToken(sourceFile)?.kind === ts.SyntaxKind.SemicolonToken;
-            edits.push({ start: end, end, text: hasSemicolon ? ')' : ');' });
-        }
-        else if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement) || ts.isExportAssignment(statement)) {
+        if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement) || ts.isExportAssignment(statement)) {
             // getStart() excludes leading trivia, including JSDoc. Anchor the
             // separator to the actual module keyword, never to comment tokens.
             const start = statement.getStart(sourceFile);
@@ -176,40 +140,6 @@ function stripParsedModuleSyntax(
         js = js.slice(0, start) + text + js.slice(end);
     }
     return js;
-}
-
-/**
- * Prepares compiled JavaScript for an evaluator such as
- * `new Function(code + "\\nreturn " + className + ";")`. Requires exactly one
- * named top-level class directly extending TemplateLogic (or namespace.TemplateLogic).
- * The emitted runtime base class and other dependencies must already be present
- * in the code or supplied by the caller. Default-export expressions are retained
- * for execution by the evaluator, unlike formula preludes from stripModuleSyntax.
- * No code is executed by this helper.
- * @param {string} compiledJs valid JavaScript emitted by the template compiler
- * @returns {Promise<EvaluableUserLogic>} evaluation-ready code and the class name
- * @throws {Error} if the subclass is missing, anonymous or ambiguous
- */
-export async function prepareUserLogicForEvaluation(compiledJs: string): Promise<EvaluableUserLogic> {
-    const { ts, sourceFile } = await parseCompiledJavaScript(compiledJs);
-    const candidates = sourceFile.statements.filter(statement => ts.isClassDeclaration(statement) &&
-        statement.heritageClauses?.some(clause => clause.token === ts.SyntaxKind.ExtendsKeyword &&
-            clause.types.some(type => {
-                const expression = type.expression;
-                return (ts.isIdentifier(expression) && expression.text === 'TemplateLogic') ||
-                    (ts.isPropertyAccessExpression(expression) && expression.name.text === 'TemplateLogic');
-            })));
-    if (candidates.length === 0) {
-        throw new Error('No top-level class extending TemplateLogic found in compiled JavaScript.');
-    }
-    if (candidates.length > 1) {
-        throw new Error('Multiple top-level classes extending TemplateLogic found in compiled JavaScript.');
-    }
-    const candidate = candidates[0];
-    if (!ts.isClassDeclaration(candidate) || !candidate.name) {
-        throw new Error('The TemplateLogic subclass must have a name.');
-    }
-    return { code: stripParsedModuleSyntax(compiledJs, ts, sourceFile, 'preserve'), className: candidate.name.text };
 }
 
 /**

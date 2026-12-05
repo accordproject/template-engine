@@ -13,9 +13,8 @@
  */
 
 import { compileUserLogic, extractTopLevelSymbols, stripModuleSyntax, toCompiledUserLogic } from '../src/UserLogic';
-
 import { ModelManager } from '@accordproject/concerto-core';
-import { prepareUserLogicForEvaluation, stripModuleSyntax as publicStripModuleSyntax, TemplateMarkInterpreter, TemplateMarkTransformer } from '../src';
+import { TemplateMarkInterpreter, TemplateMarkTransformer } from '../src';
 import { TypeScriptToJavaScriptCompiler } from '../src/TypeScriptToJavaScriptCompiler';
 
 describe('user logic', () => {
@@ -50,7 +49,6 @@ export default Logic;
         expect(js).toContain('class Logic {}');
     });
 });
-
 
 describe('module syntax preservation', () => {
     const message = 'First line — 文 😀\nimport something from "example";\nexport default Example;\nexport class FakeClass {}\nexport {};\nLast line';
@@ -142,65 +140,24 @@ export {}
     });
 });
 
-
-describe('public evaluation helper', () => {
-    test.each([
-        'class Logic extends TemplateLogic {}',
-        'export class Logic extends TemplateLogic {}',
-        'export default class Logic extends TemplateLogic {}',
-        'class Logic extends TemplateLogic {}\nexport default Logic;',
-        'class Logic extends runtime.TemplateLogic {}',
-    ])('identifies and evaluates %s', async (declaration) => {
-        const { code, className } = await prepareUserLogicForEvaluation(declaration);
-        expect(className).toBe('Logic');
-        class TemplateLogic {}
-        const Logic = new Function('TemplateLogic', 'runtime', `${code}\nreturn ${className};`)(TemplateLogic, { TemplateLogic });
-        expect(new Logic()).toBeInstanceOf(TemplateLogic);
-    });
-
-    test('ignores apparent declarations in comments, literals and nested scopes', async () => {
-        const js = '// class Fake extends TemplateLogic {}\n' +
-            'const text = `class Fake extends TemplateLogic {}`;\n' +
-            'function nested() { class Fake extends TemplateLogic {} }\n' +
-            'class Other {}\nclass Actual extends TemplateLogic {}';
-        expect((await prepareUserLogicForEvaluation(js)).className).toBe('Actual');
-    });
-
-    test.each([
-        ['', 'No top-level class'],
-        ['const value = 1;', 'No top-level class'],
-        ['class Other {}', 'No top-level class'],
-        ['class Other extends NotTemplateLogic {}', 'No top-level class'],
-        ['const Logic = class extends TemplateLogic {};', 'No top-level class'],
-        ['function outer() { class Logic extends TemplateLogic {} }', 'No top-level class'],
-        ['class A extends TemplateLogic {}\nclass B extends TemplateLogic {}', 'Multiple top-level classes'],
-        ['export default class extends TemplateLogic {}', 'must have a name'],
-        ['class A extends TemplateLogic {}\nexport default class extends TemplateLogic {}', 'Multiple top-level classes'],
-    ])('rejects missing or ambiguous subclasses: %s', async (js, error) => {
-        await expect(prepareUserLogicForEvaluation(js)).rejects.toThrow(error);
-    });
-
-    test('exports the module transformation at the package root', async () => {
-        expect(await publicStripModuleSyntax('export const value = 1;')).toBe(' const value = 1;');
-    });
-
+describe('formula prelude execution', () => {
     test.each([
         'export default class { static value = 42; }',
         'export default function () { return 42; }',
         'export default async function () { return 42; }',
         'export default function* () { yield 42; }',
     ])('keeps anonymous default declarations valid: %s', async (js) => {
-        const code = await publicStripModuleSyntax(js);
+        const code = await stripModuleSyntax(js);
         expect(() => new Function(code)()).not.toThrow();
     });
 
     test('keeps anonymous defaults separate from preceding expressions', async () => {
-        const code = await publicStripModuleSyntax('const value = 42\nexport default class {}');
+        const code = await stripModuleSyntax('const value = 42\nexport default class {}');
         expect(new Function(`${code}\nreturn value;`)()).toBe(42);
     });
 
     test('retains side effects in anonymous default class declarations', async () => {
-        const code = await publicStripModuleSyntax('let value = 0;\nexport default class { static { value = 42; } }');
+        const code = await stripModuleSyntax('let value = 0;\nexport default class { static { value = 42; } }');
         expect(new Function(`${code}\nreturn value;`)()).toBe(42);
     });
 
@@ -216,12 +173,10 @@ describe('public evaluation helper', () => {
         await compiler.initialize();
         const result = compiler.compile(source);
         expect(result.errors).toEqual([]);
-        const { code, className } = await prepareUserLogicForEvaluation(result.code!);
-        expect(className).toBe('ActualLogic');
-        const Logic = new Function(`${code}\nreturn ${className};`)() as new () => { message(): string };
+        const userLogic = await toCompiledUserLogic(source, result.code!);
+        const Logic = new Function(`${userLogic.prelude}\nreturn ActualLogic;`)() as new () => { message(): string };
         expect(new Logic().message()).toBe(message);
 
-        const userLogic = await toCompiledUserLogic(source, result.code!);
         const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate({ content: '{{% message() %}}' }, modelManager, 'contract');
         const agreement = await new TemplateMarkInterpreter(modelManager, {}, 'test@1.0.0.TemplateData', userLogic)
             .generate(templateMark, { $class: 'test@1.0.0.TemplateData', name: 'World' });
@@ -229,8 +184,7 @@ describe('public evaluation helper', () => {
     });
 });
 
-
-describe('JSDoc preservation and evaluation defaults', () => {
+describe('JSDoc preservation and formula defaults', () => {
     const documentation = `/**
  * @example import example from "example";
  * export default ActualLogic;
@@ -245,15 +199,13 @@ describe('JSDoc preservation and evaluation defaults', () => {
         'export {};',
         'export { ActualLogic };',
         'export default ActualLogic;',
-    ])('preserves tagged JSDoc preceding %s in both modes', async (moduleStatement) => {
+    ])('preserves tagged JSDoc preceding %s', async (moduleStatement) => {
         for (const newline of ['\n', '\r\n']) {
             const comment = documentation.split('\n').join(newline);
             const js = declarations + comment + newline + moduleStatement;
-            const outputs = [await stripModuleSyntax(js), (await prepareUserLogicForEvaluation(js)).code];
-            for (const code of outputs) {
-                expect(code).toContain(comment);
-                expect(new Function(`${code}\nreturn ActualLogic.message();`)()).toBe(42);
-            }
+            const code = await stripModuleSyntax(js);
+            expect(code).toContain(comment);
+            expect(new Function(`${code}\nreturn ActualLogic.message();`)()).toBe(42);
         }
     });
 
@@ -261,10 +213,9 @@ describe('JSDoc preservation and evaluation defaults', () => {
         const comments = '/** @example first */\n/* ordinary block */\n' +
             '/** @param {string} value documentation */\n// ordinary line\n' + documentation + '\n';
         const js = declarations + comments + 'export { ActualLogic }';
-        for (const code of [await stripModuleSyntax(js), (await prepareUserLogicForEvaluation(js)).code]) {
-            expect(code).toContain(comments);
-            expect(new Function(`${code}\nreturn ActualLogic.message();`)()).toBe(42);
-        }
+        const code = await stripModuleSyntax(js);
+        expect(code).toContain(comments);
+        expect(new Function(`${code}\nreturn ActualLogic.message();`)()).toBe(42);
     });
 
     test('preserves the exact JSDoc statement-boundary regression', async () => {
@@ -275,35 +226,29 @@ export {};
         const stripped = await stripModuleSyntax(js);
         expect(new Function(`${stripped}\nreturn answer;`)()).toBe(42);
         expect(stripped).toContain('/** @example keep this documentation */');
-
-        const { code } = await prepareUserLogicForEvaluation(js + '\n' + declarations);
-        expect(new Function(`${code}\nreturn answer;`)()).toBe(42);
-        expect(code).toContain('/** @example keep this documentation */');
     });
 
     test('preserves boundaries around semicolon-free imports and exports with JSDoc', async () => {
         for (const statement of ['import unused from "example"', 'export {}', 'export { ActualLogic }']) {
             const js = declarations + 'const answer = 42\n' + documentation + '\n' + statement + '\n(function () {})();';
-            for (const code of [await stripModuleSyntax(js), (await prepareUserLogicForEvaluation(js)).code]) {
-                expect(new Function(`${code}\nreturn answer;`)()).toBe(42);
-                expect(code).toContain(documentation);
-            }
+            const code = await stripModuleSyntax(js);
+            expect(new Function(`${code}\nreturn answer;`)()).toBe(42);
+            expect(code).toContain(documentation);
         }
         // A following declaration ends a semicolon-free default expression;
         // a following '(' would instead be part of that expression in the input.
         const js = declarations + 'const answer = 42\n' + documentation + '\nexport default ActualLogic\nconst value = answer';
-        for (const code of [await stripModuleSyntax(js), (await prepareUserLogicForEvaluation(js)).code]) {
-            expect(new Function(`${code}\nreturn value;`)()).toBe(42);
-            expect(code).toContain(documentation);
-        }
+        const code = await stripModuleSyntax(js);
+        expect(new Function(`${code}\nreturn value;`)()).toBe(42);
+        expect(code).toContain(documentation);
     });
 
     test.each([
-        ['ActualLogic', 'before'],
-        ['configure(ActualLogic)', 'after'],
-        ['(marker = "after", ActualLogic)', 'after'],
-        ['{ logic: configure(ActualLogic) }', 'after'],
-    ])('retains default expression %s only for evaluation', async (expression, expected) => {
+        'ActualLogic',
+        'configure(ActualLogic)',
+        '(marker = "after", ActualLogic)',
+        '{ logic: configure(ActualLogic) }',
+    ])('discards default expression %s in formula preludes', async (expression) => {
         const js = `class TemplateLogic {}
 let marker = "before";
 function configure(logic) { marker = "after"; return logic; }
@@ -312,20 +257,14 @@ export { ActualLogic };
 export {};
 ${documentation}
 export /* export comment */ default /* default comment */ ${expression};`;
-        const { code, className } = await prepareUserLogicForEvaluation(js);
-        const Logic = new Function(`${code}\nreturn ${className};`)() as { message(): string };
-        expect(className).toBe('ActualLogic');
-        expect(Logic.message()).toBe(expected);
-        expect(code).toContain(documentation);
-        expect(code).toContain('/* export comment */');
-        expect(code).toContain('/* default comment */');
-
         const { prelude } = await toCompiledUserLogic('', js);
         expect(new Function(`${prelude}\nreturn ActualLogic.message();`)()).toBe('before');
         expect(prelude).toContain(documentation);
+        expect(prelude).toContain('/* export comment */');
+        expect(prelude).toContain('/* default comment */');
     });
 
-    test('preserves default-expression execution and documentation with real compiler output', async () => {
+    test('discards default expressions and preserves documentation with real compiler output', async () => {
         const modelManager = new ModelManager();
         modelManager.addCTOModel('namespace test@1.0.0\n@template\nconcept TemplateData { o String name }');
         const source = `let marker = "before";
@@ -341,11 +280,6 @@ export default configure(ActualLogic);`;
         const compiled = compiler.compile(source);
         expect(compiled.errors).toEqual([]);
         expect(compiled.code).toContain(documentation);
-        const { code, className } = await prepareUserLogicForEvaluation(compiled.code!);
-        const Logic = new Function(`${code}\nreturn ${className};`)() as { message(): string };
-        expect(className).toBe('ActualLogic');
-        expect(Logic.message()).toBe('after');
-        expect(code).toContain(documentation);
         const { prelude } = await toCompiledUserLogic(source, compiled.code!);
         expect(new Function(`${prelude}\nreturn ActualLogic.message();`)()).toBe('before');
         expect(prelude).toContain(documentation);

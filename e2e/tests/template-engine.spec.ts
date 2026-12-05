@@ -45,35 +45,6 @@ function trackNetworkRequests(page: Page): string[] {
 }
 
 test.describe('@accordproject/template-engine UMD', () => {
-    test('prepares compiled logic without changing module-like literal content', async ({ page }) => {
-        const requests = trackNetworkRequests(page);
-        await inject(page);
-        const result = await page.evaluate(async () => {
-            const engine = (window as any)['template-engine'];
-            const message = 'First line\nimport example from "example";\nexport default Example;\nexport class Fake {}\nexport {};\nLast line';
-            const documentation = '/** @example keep this documentation */';
-            const compiledJs = 'class TemplateLogic {}\nlet marker = "before";\n' +
-                'function configure(logic) { marker = "after"; return logic; }\n' +
-                'export class Actual extends TemplateLogic { message() { return `' + message + '`; } state() { return marker; } }\n' +
-                documentation + '\nexport default configure(Actual);';
-            const { code, className } = await engine.prepareUserLogicForEvaluation(compiledJs);
-            const Logic = new Function(`${code}\nreturn ${className};`)();
-            const prelude = await engine.stripModuleSyntax(compiledJs);
-            const PreludeLogic = new Function(`${prelude}\nreturn Actual;`)();
-            return {
-                className, message: new Logic().message(), expected: message,
-                state: new Logic().state(), preludeState: new PreludeLogic().state(),
-                documentationPreserved: code.includes(documentation) && prelude.includes(documentation),
-            };
-        });
-        expect(result.className).toBe('Actual');
-        expect(result.message).toBe(result.expected);
-        expect(result.state).toBe('after');
-        expect(result.preludeState).toBe('before');
-        expect(result.documentationPreserved).toBe(true);
-        expect(requests).toEqual([]);
-    });
-
     test('exposes the public API on the global', async ({ page }) => {
         await inject(page);
         const api = await page.evaluate(() => {
