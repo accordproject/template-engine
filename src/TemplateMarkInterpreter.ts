@@ -135,7 +135,8 @@ async function evaluateJavaScript(clauseLibrary: object, data: TemplateData, fn:
         }
     }
     catch (err) {
-        throw new Error(`Caught error ${JSON.stringify(err)} evaluating ${expression} with arguments ${JSON.stringify(functionArgValues)}`);
+        const diagnostic = err instanceof Error ? { message: err.message, stack: err.stack } : err;
+        throw new Error(`Caught error ${JSON.stringify(diagnostic)} evaluating ${expression} with arguments ${JSON.stringify(functionArgValues)}`);
     }
 }
 

@@ -79,6 +79,48 @@ export const dynamicImport = async <T>(path: string, symbol?: string) => {
 
 type TemplateLogicClassConstructor = () => void;
 
+function safeString(val: unknown): string {
+    try {
+        return String(val);
+    } catch {
+        return '[Unserializable value]';
+    }
+}
+
+function toError(err: unknown): Error {
+    if (err instanceof Error) {
+        return err;
+    }
+    if (typeof err !== 'object' || err === null) {
+        return new Error(safeString(err));
+    }
+
+    const thrown = err as { message?: unknown; stack?: unknown };
+    let message: string | undefined;
+    try {
+        const value = thrown.message;
+        if (typeof value === 'string') {
+            message = value;
+        }
+    } catch {
+        // Fall back to string conversion if the getter throws.
+    }
+
+    const error = new Error(message ?? safeString(err));
+    Object.defineProperty(error, 'cause', { value: err, enumerable: false, writable: true, configurable: true });
+    if (message !== undefined) {
+        try {
+            const stack = thrown.stack;
+            if (typeof stack === 'string') {
+                error.stack = stack;
+            }
+        } catch {
+            // Keep the wrapper's stack if the getter throws.
+        }
+    }
+    return error;
+}
+
 /**
  * This class implements two JS function evaluation strategies:
  * 1. evalDangerously which creates a dynamic function and run it in-process
@@ -137,32 +179,13 @@ export class JavaScriptEvaluator {
                         })
                         .catch(err => {
                             console.error(err);
-                            if(err instanceof Error){
-                                reject({
-                                    message: err.message,
-                                    stack: err.stack,
-                                });
-                            }else{
-                                reject({
-                                    message: String(err),
-                                });
-                            }
-                            
+                            reject(toError(err));
                         });
                 }
             }
             catch (err: any) {
                 console.error(err);
-                if(err instanceof Error){
-                    reject({
-                        message: err.message,
-                        stack: err.stack,
-                    });
-                }else{
-                    reject({
-                        message: String(err),
-                    })
-                }
+                reject(toError(err));
             }
         });
     }
