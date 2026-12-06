@@ -102,7 +102,7 @@ export class TemplateMarkToJavaScriptCompiler {
 
     constructor(modelManager: ModelManager, templateConceptFqn?: string, userLogicSymbols: string[] = []) {
         this.modelManager = modelManager;
-        this.compiler = new TypeScriptToJavaScriptCompiler(modelManager,templateConceptFqn,userLogicSymbols);
+        this.compiler = new TypeScriptToJavaScriptCompiler(modelManager,templateConceptFqn,userLogicSymbols,true);
         this.templateClass = getTemplateClassDeclaration(modelManager,templateConceptFqn);
     }
 

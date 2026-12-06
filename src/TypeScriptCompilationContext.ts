@@ -83,11 +83,21 @@ export class TypeScriptCompilationContext {
     modelManager:ModelManager;
     templateClass:ClassDeclaration;
     userLogicSymbols: string[];
+    formulas: boolean;
 
-    constructor(modelManager:ModelManager,templateConceptFqn?: string, userLogicSymbols: string[] = []) {
+    /**
+     * @param {ModelManager} modelManager the model manager
+     * @param {string} [templateConceptFqn] the template concept
+     * @param {string[]} [userLogicSymbols] top-level symbols of the template logic
+     * @param {boolean} [formulas] whether the context is for formulas and conditions,
+     * which can use `Temporal`. Template logic cannot: it runs as a module that has
+     * no binding for it.
+     */
+    constructor(modelManager:ModelManager,templateConceptFqn?: string, userLogicSymbols: string[] = [], formulas = false) {
         this.modelManager = modelManager;
         this.templateClass = getTemplateClassDeclaration(this.modelManager, templateConceptFqn);
         this.userLogicSymbols = userLogicSymbols;
+        this.formulas = formulas;
     }
 
     getTypeScriptFiles() : Record<string,string> {
@@ -192,13 +202,18 @@ ${content}
 import * as TemplateModel from './generated/${this.templateClass.getNamespace()}';
 import dayjs from 'dayjs';
 import jp from 'jsonpath';
-import { Temporal } from '@js-temporal/polyfill';
 ${this.getRuntimeDeclarations()}
 type GenerationOptions = {
     now?:string,
     locale?:string
 }
 `;
+        // Formulas are called with Temporal as an argument (userFunction.ts), so
+        // they need only its type. An import here would be emitted into the
+        // compiled code, which the data: URL module loader cannot resolve.
+        if (this.formulas) {
+            result += 'declare const Temporal: typeof import(\'@js-temporal/polyfill\').Temporal;\n';
+        }
         // Ambient declarations for top-level symbols in the template's
         // logic/logic.ts so formula expressions like {{% helperFn(...) %}}
         // type-check. At runtime the formula evaluator prepends the

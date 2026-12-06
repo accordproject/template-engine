@@ -17,6 +17,7 @@ import { TemplateMarkTransformer } from '@accordproject/markdown-template';
 import { readFileSync } from 'fs';
 import { TemplateMarkInterpreter } from '../src';
 import { GenerationOptions } from '../src/TypeScriptRuntime';
+import { TypeScriptToJavaScriptCompiler } from '../src/TypeScriptToJavaScriptCompiler';
 
 const FIXTURE = './test/templates/good/formula-temporal';
 
@@ -112,6 +113,34 @@ describe('Temporal in formulas', () => {
         const after = Date.now();
         expect(Number(value)).toBeGreaterThanOrEqual(before);
         expect(Number(value)).toBeLessThanOrEqual(after);
+    });
+});
+
+describe('Temporal in the compilation context', () => {
+    const model = readFileSync(`${FIXTURE}/model.cto`, 'utf-8');
+    // Template logic runs as a data: URL module, which cannot resolve a bare
+    // specifier, so compiled code must never import the polyfill.
+    const SOURCE = 'export const d = Temporal.PlainDate.from(\'2026-01-01\').add({ days: 1 }).toString();';
+
+    async function compile(formulas: boolean) {
+        const modelManager = new ModelManager();
+        modelManager.addCTOModel(model);
+        const compiler = new TypeScriptToJavaScriptCompiler(modelManager, undefined, [], formulas);
+        await compiler.initialize();
+        return compiler.compile(SOURCE);
+    }
+
+    test('formulas type-check Temporal without importing it', async () => {
+        const result = await compile(true);
+        expect(result.errors).toEqual([]);
+        expect(result.code).toContain('Temporal.PlainDate.from');
+        expect(result.code).not.toContain('@js-temporal/polyfill');
+    });
+
+    test('template logic does not see Temporal', async () => {
+        const result = await compile(false);
+        expect(result.code).not.toContain('@js-temporal/polyfill');
+        expect(result.errors.map((e: { renderedMessage: string }) => e.renderedMessage)).toEqual([expect.stringContaining('Temporal')]);
     });
 });
 
