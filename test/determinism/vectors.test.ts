@@ -24,8 +24,9 @@ import { TemplateArchiveProcessor } from '../../src/TemplateArchiveProcessor';
  * Runner for the determinism conformance vectors described in docs/sandbox.md.
  *
  * The vectors are engine-independent JSON. This runner maps them onto the
- * current TemplateArchiveProcessor: step 0 calls init() and each later step
- * calls trigger(). A step that throws is a Fault; one that returns is Committed.
+ * current TemplateArchiveProcessor: step 0 calls init(), which also loads the
+ * logic module, and each later step calls trigger(). A step that throws is a
+ * Fault; one that returns is Committed.
  */
 
 const ROOT = 'test/determinism';
@@ -37,10 +38,14 @@ const SPEC = 'docs/sandbox.md';
  * Vectors that this engine does not pass yet, because it runs template logic
  * without a sandbox (#228). A test here passes while the gap remains, and fails
  * once the engine conforms, so the vector can be moved out of this list.
+ * `temporal-now` is a gap only on runtimes that have Temporal (Node 26 and later):
+ * elsewhere the missing global already ends the trigger in a Fault.
  */
 const KNOWN_GAPS = new Set([
     'date-now', 'date-constructor', 'date-parse', 'performance-now', 'process-hrtime',
     'dayjs-now', 'dayjs-format',
+    ...((globalThis as any).Temporal?.Now ? ['temporal-now'] : []),
+    'init-date-now', 'module-date-now',
     'math-random', 'crypto-random-uuid', 'crypto-get-random-values',
     'set-timeout', 'set-interval', 'set-immediate',
     'weak-ref', 'finalization-registry',
@@ -205,8 +210,9 @@ describe('determinism vectors', () => {
                 if (mismatches.length === 0) {
                     throw new Error(`${id} now conforms: remove it from KNOWN_GAPS`);
                 }
-                // the only accepted gap is a denied use that commits instead of faulting
-                mismatches.forEach(m => expect(m).toMatch(/^step [1-9]\d*: expected Fault, got Committed$/));
+                // the only accepted gap is a denied use that commits instead of faulting,
+                // in init or module loading (step 0) or in a trigger
+                mismatches.forEach(m => expect(m).toMatch(/^step \d+: expected Fault, got Committed$/));
             });
         } else {
             test('conforms', async () => {

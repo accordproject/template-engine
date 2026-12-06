@@ -1,0 +1,60 @@
+{
+  "agreement": {
+    "agreementId": "temporal-now",
+    "documents": [
+      {
+        "data": {
+          "$class": "org.accordproject.determinism.probe@0.1.0.TemplateModel",
+          "$identifier": "probe",
+          "amount": 7,
+          "clauseId": "probe"
+        },
+        "documentId": "probe",
+        "template": {
+          "hash": "f573b7f06b838b7f366097cc92994938bad96a94a3e1c0ad068929774d7e48f6"
+        }
+      }
+    ],
+    "primary": "probe"
+  },
+  "archives": [
+    "f573b7f06b838b7f366097cc92994938bad96a94a3e1c0ad068929774d7e48f6"
+  ],
+  "id": "temporal-now",
+  "recorded": false,
+  "semantics": "1.0.0-draft",
+  "steps": [
+    {
+      "expect": {
+        "result": "Committed"
+      },
+      "inputs": {
+        "facts": [],
+        "now": "2026-01-01T00:00:00.000Z",
+        "principal": {
+          "$class": "org.accordproject.runtime@1.0.0.SystemPrincipal"
+        },
+        "requestId": "instantiate-1"
+      },
+      "request": null
+    },
+    {
+      "expect": {
+        "result": "Fault"
+      },
+      "inputs": {
+        "facts": [],
+        "now": "2026-01-01T00:00:00.000Z",
+        "principal": {
+          "$class": "org.accordproject.runtime@1.0.0.SystemPrincipal"
+        },
+        "requestId": "probe-1"
+      },
+      "request": {
+        "$class": "org.accordproject.determinism.probe@0.1.0.ProbeRequest",
+        "$timestamp": "2026-01-01T00:00:00.000Z",
+        "probe": "temporal-now"
+      }
+    }
+  ]
+}

@@ -16,6 +16,14 @@ vector format and the execution model, and leaves enforcement to this spec.
 A template handler that uses a denied global ends the execution attempt in a **Fault**.
 Here, using a global means calling it, constructing it, or reading a property of it.
 
+The rule covers all template logic code, not only `trigger`:
+
+| Where the global is used | Vector |
+| --- | --- |
+| In `init` | [`init-date-now`](../test/determinism/vectors/init-date-now.json) |
+| At module scope, when the logic is loaded | [`module-date-now`](../test/determinism/vectors/module-date-now.json) |
+| In `trigger` | every vector below |
+
 How an engine enforces the rule is its own choice, for example SES compartments or an
 embedded interpreter. An engine may remove the binding, so that using it throws a
 `ReferenceError`, or replace it with a function that throws. Either way the outcome is
@@ -44,12 +52,15 @@ Time comes from the host: the `now` argument of `init` and `trigger` today, and
 | `process.hrtime()` | [`process-hrtime`](../test/determinism/vectors/process-hrtime.json) |
 | `dayjs()` | [`dayjs-now`](../test/determinism/vectors/dayjs-now.json) |
 | `dayjs(instant).format()` | [`dayjs-format`](../test/determinism/vectors/dayjs-format.json) |
+| `Temporal.Now` | [`temporal-now`](../test/determinism/vectors/temporal-now.json) |
 
 All of `Date` is denied, not only the calls that read the clock: its local-time methods
 use the host's time zone, and its string parsing is partly implementation-defined. The
 stdlib will provide instants and dates with explicit zones. `dayjs` is denied for the
 same reasons: `dayjs()` reads the clock, and `format()` uses the host's time zone even
-when given a fixed instant.
+when given a fixed instant. `Temporal.Now` reads the clock and the host's time zone on
+runtimes that have `Temporal` (Node 26 and later, current browsers). The rest of
+`Temporal` takes explicit instants and zones, so only `Temporal.Now` is denied.
 
 ### Randomness
 
@@ -92,6 +103,10 @@ Facts come from the host in `inputs.facts`; template logic does no I/O of its ow
 | `fetch` | [`fetch`](../test/determinism/vectors/fetch.json) |
 | `XMLHttpRequest` | [`xml-http-request`](../test/determinism/vectors/xml-http-request.json) |
 | `process` | [`process-env`](../test/determinism/vectors/process-env.json) |
+
+Dynamic `import()` is I/O too: logic loaded as a module can `await import('node:fs')`
+and read the file system. It is syntax, not a global, so removing bindings does not
+cover it. See the open questions.
 
 ### Implementation-approximated maths
 
@@ -152,13 +167,15 @@ test/determinism/
 ```
 
 Step 0 instantiates the agreement (`request` is `null`). Step 1 sends a `ProbeRequest`
-naming the probe, and expects `Fault` for a denied global. The template hash is
+naming the probe, and expects `Fault` for a denied global. A vector for `init` names
+its probe in the template data instead (`initProbe`), and expects `Fault` at step 0. The template hash is
 `sha256` of the canonical JSON (RFC 8785) list of `{ path, sha256 }` for each file in
 the archive, sorted by path. The runner checks it, so a change to the probe template
 means renaming its directory and updating the vectors.
 
-All vectors share one probe template, whose logic maps each probe name to a single use
-of a global. The vectors are plain JSON, so another engine can run them with its own
+The vectors share one probe template, whose logic maps each probe name to a single use
+of a global. The exception is `module-date-now`, whose template is a copy that also
+reads the clock at module scope. The vectors are plain JSON, so another engine can run them with its own
 runner.
 
 On this engine the vectors differ from the Agreement 1.0 draft in three ways, because
@@ -177,7 +194,9 @@ the 1.0 runtime is not on `main` yet:
 sandbox yet, so most hostile vectors are listed in `KNOWN_GAPS` in the runner. For
 those, the test passes while the gap remains, and fails once the engine conforms, so
 that the vector can be taken off the list. `xml-http-request` already conforms on
-Node, because Node has no `XMLHttpRequest`. It would not conform in a browser.
+Node, because Node has no `XMLHttpRequest`. It would not conform in a browser. In the
+same way, `temporal-now` conforms on runtimes without `Temporal`, and is a known gap
+only where the runtime has it.
 
 ## Not covered here
 
@@ -199,5 +218,7 @@ Node, because Node has no `XMLHttpRequest`. It would not conform in a browser.
   or should the engine reject it?
 - Should `eval` and the `Function` constructor be denied, or only made unable to reach
   denied globals?
+- Dynamic `import()` cannot be denied by removing a binding. Should the engine reject
+  logic that contains it, or load logic where module resolution always fails?
 - Should a denial that the logic catches always be a Fault, given that a parent clause
   may catch a child's failure (#228)?

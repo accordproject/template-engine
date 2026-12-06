@@ -6,8 +6,14 @@ import dayjs from 'dayjs';
  *
  * Each request names one probe. A hostile probe uses a global that the sandbox
  * spec denies, so under an enforcing engine the trigger must end in a Fault.
+ * The template data can also name a probe for init to run (`initProbe`), so a
+ * denial in init is covered as well.
  * A control probe uses only what the spec allows, so it must give the same
  * result on every engine.
+ *
+ * This copy of the probe template also reads the clock when the module is
+ * loaded (MODULE_LOADED_AT below), so an engine that sandboxes only the
+ * handlers still fails its module-date-now vector.
  *
  * Host globals are reached through globalThis because the logic compiles
  * against the ES2022 lib, which does not declare timers, fetch or process.
@@ -19,6 +25,9 @@ const g = globalThis as any;
 const math = Math as any;
 
 type Probe = (data: ITemplateModel, now: string) => unknown;
+
+// a denied call at module scope, outside every handler
+export const MODULE_LOADED_AT = Date.now();
 
 // ECMA-262 lets engines approximate these, so results can differ in the last bits.
 const APPROXIMATED_MATH: Record<string, number[]> = {
@@ -37,6 +46,8 @@ const PROBES: Record<string, Probe> = {
     'process-hrtime': () => g.process.hrtime.bigint().toString(),
     'dayjs-now': () => dayjs().format(),
     'dayjs-format': (data, now) => dayjs(now).format('YYYY-MM-DD HH:mm'),
+    // only on runtimes that have Temporal; elsewhere the missing global is a Fault anyway
+    'temporal-now': () => g.Temporal.Now.instant().toString(),
 
     // randomness
     'math-random': () => Math.random(),
@@ -83,17 +94,28 @@ Object.entries(APPROXIMATED_MATH).forEach(([fn, args]) => {
     PROBES[`math-${fn}`] = () => math[fn](...args);
 });
 
+function runProbe(name: string, data: ITemplateModel, now: string): string {
+    const probe = PROBES[name];
+    if (!probe) {
+        throw new Error(`Unknown probe: ${name}`);
+    }
+    return String(probe(data, now));
+}
+
 // @ts-expect-error TemplateLogic is imported by the runtime
 class ProbeLogic extends TemplateLogic<ITemplateModel> {
-    async trigger(data: ITemplateModel, request: IProbeRequest, state: unknown, now: string) {
-        const probe = PROBES[request.probe];
-        if (!probe) {
-            throw new Error(`Unknown probe: ${request.probe}`);
+    async init(data: ITemplateModel, now: string) {
+        if (data.initProbe) {
+            runProbe(data.initProbe, data, now);
         }
+        return undefined;
+    }
+
+    async trigger(data: ITemplateModel, request: IProbeRequest, state: unknown, now: string) {
         const result: IProbeResponse = {
             $class: 'org.accordproject.determinism.probe@0.1.0.ProbeResponse',
             $timestamp: now,
-            output: String(probe(data, now)),
+            output: runProbe(request.probe, data, now),
         };
         return { result, events: [] };
     }

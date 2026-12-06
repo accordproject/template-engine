@@ -6,6 +6,8 @@ import org.accordproject.runtime@0.2.0.{Request,Response} from https://models.ac
 @template
 asset TemplateModel extends Clause {
   o Integer amount
+  /* A probe for init to run, named by the vector */
+  o String initProbe optional
 }
 
 /* Asks the logic to run one probe, named by the vector */
