@@ -34,6 +34,8 @@ export type {
 export { TemplateMarkInterpreter } from './TemplateMarkInterpreter';
 export { TemplateArchiveProcessor } from './TemplateArchiveProcessor';
 export type { CompiledUserLogic } from './UserLogic';
+// What TemplateArchiveProcessor.trigger() and init() return
+export type { TriggerResult, InitResult } from './TemplateArchiveProcessor';
 export { TemplateCompilationError } from './TemplateMarkToJavaScriptCompiler';
 export type { CompilerError } from './TemplateMarkToJavaScriptCompiler';
 export * from './utils';

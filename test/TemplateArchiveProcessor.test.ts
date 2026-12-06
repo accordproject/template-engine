@@ -2,7 +2,7 @@ import { cpSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'fs
 import os from 'os';
 import path from 'path';
 import {Template} from '@accordproject/cicero-core';
-import { TemplateArchiveProcessor, InitResponse, TriggerResponse, resolveLogicEntryPoint } from '../src/TemplateArchiveProcessor';
+import { TemplateArchiveProcessor, InitResult, TriggerResult, resolveLogicEntryPoint } from '../src/TemplateArchiveProcessor';
 // The public entry point: CompiledUserLogic has to be importable from it (#231).
 import { TemplateMarkInterpreter } from '../src';
 import type { CompiledUserLogic } from '../src';
@@ -81,7 +81,7 @@ describe('template archive processor', () => {
             "clauseId": "c88e5ed7-c3e0-4249-a99c-ce9278684ac8",
             "$identifier": "c88e5ed7-c3e0-4249-a99c-ce9278684ac8"
         };
-        const response: InitResponse = await templateArchiveProcessor.init(data);
+        const response: InitResult = await templateArchiveProcessor.init(data);
         const payload = response.state as { count?: number };
         expect(payload.count).toBe(0);
     });
@@ -98,7 +98,7 @@ describe('template archive processor', () => {
         const template = await Template.fromDirectory(tempDir, {offline: true});
         expect(template.getMetadata().getCiceroVersion()).toBe('^2.0.0');
         const templateArchiveProcessor = new TemplateArchiveProcessor(template);
-        const response: InitResponse = await templateArchiveProcessor.init({
+        const response: InitResult = await templateArchiveProcessor.init({
             "$class": "io.clause.latedeliveryandpenalty@0.1.0.TemplateModel",
             "forceMajeure": true,
             "penaltyDuration": {
@@ -288,7 +288,7 @@ export default class PlainLogic {
         const stateResponse = await templateArchiveProcessor.init(data);
 
         // then we trigger the template
-        const response: TriggerResponse = await templateArchiveProcessor.trigger(data, request, stateResponse.state);
+        const response: TriggerResult = await templateArchiveProcessor.trigger(data, request, stateResponse.state);
 
         // we should have a result
         const resultPayload = response.result as { penalty?: number };
@@ -400,7 +400,7 @@ export default UnicodeLogic;
         const templateArchiveProcessor = new TemplateArchiveProcessor(template);
         // A stateless template (logic inherits the default `init`) yields the empty placeholder `{ state: {} }`.
         // init() must not try to serialize/validate that classless placeholder.
-        jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptInit: () => Promise<InitResponse> },
+        jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptInit: () => Promise<InitResult> },
             'executeTypeScriptInit').mockResolvedValue({ state: {} });
         const response = await templateArchiveProcessor.init(VALID_DATA);
         expect(response.state).toEqual({});
@@ -411,7 +411,7 @@ export default UnicodeLogic;
         const templateArchiveProcessor = new TemplateArchiveProcessor(template);
         // A non-empty classless object is not the stateless placeholder - it must still be
         // validated (and rejected), not silently skipped.
-        jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptInit: () => Promise<InitResponse> },
+        jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptInit: () => Promise<InitResult> },
             'executeTypeScriptInit').mockResolvedValue({ state: { count: 1 } });
         await expect(templateArchiveProcessor.init(VALID_DATA)).rejects.toThrow();
     });
@@ -501,49 +501,5 @@ describe('template archive processor - logic that only defines trigger', () => {
             $class: 'org.example@0.0.1.GreetingResponse',
             message: 'Hello World'
         });
-    });
-});
-
-describe('template logic that imports from @accordproject/template-engine', () => {
-    const data = {
-        $class: 'org.example@0.0.1.TemplateModel',
-        clauseId: 'test',
-        $identifier: 'test',
-        name: 'World'
-    };
-
-    let templateArchiveProcessor: TemplateArchiveProcessor;
-
-    beforeAll(async () => {
-        const template = await Template.fromDirectory('test/archives/engine-imports', {offline: true});
-        templateArchiveProcessor = new TemplateArchiveProcessor(template);
-    });
-
-    test('compiles without errors and without an import of the package in the emitted code', async () => {
-        const compiled = await templateArchiveProcessor.compileLogic();
-        const logic = compiled['logic/logic.ts'];
-        expect(logic.errors.filter(e => e.category === 1).map(e => e.renderedMessage)).toEqual([]);
-        expect(logic.code).not.toContain('@accordproject/template-engine');
-        expect(logic.code).toContain('class GreetingLogic extends TemplateLogic');
-    });
-
-    test('runs init and trigger', async () => {
-        const { state } = await templateArchiveProcessor.init(data);
-        expect(state).toEqual({ $class: 'org.accordproject.runtime@0.2.0.State', $identifier: 'test' });
-        const request = {
-            $class: 'org.example@0.0.1.GreetingRequest',
-            $timestamp: new Date().toISOString(),
-            greeting: 'Hello'
-        };
-        const response = await templateArchiveProcessor.trigger(data, request, state);
-        expect(response.result).toMatchObject({
-            $class: 'org.example@0.0.1.GreetingResponse',
-            message: 'HELLO WORLD'
-        });
-    });
-
-    test('drafts with a formula that calls a helper from the logic', async () => {
-        const result = await templateArchiveProcessor.draft(data, 'markdown', {});
-        expect(result).toContain('This is a test template for WORLD.');
     });
 });

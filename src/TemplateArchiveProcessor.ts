@@ -45,15 +45,22 @@ export type Response = object;
 /** An event emitted by the contract logic. */
 export type Event = object;
 
-/** The result of triggering a template: the response, updated state, and events. */
-export type TriggerResponse = {
+/**
+ * The result of triggering a template: the response, updated state, and events.
+ * Not the TriggerResponse that template logic returns, which is typed against
+ * the template's model.
+ */
+export type TriggerResult = {
     result: Response;
     state: State;
     events: Event[];
 }
 
-/** The result of initializing a template: the initial state. */
-export type InitResponse = {
+/**
+ * The result of initializing a template: the initial state. Not the
+ * InitResponse that template logic returns.
+ */
+export type InitResult = {
     state: State;
 }
 
@@ -395,9 +402,9 @@ export class TemplateArchiveProcessor {
      * trigger()); required for stateful templates, ignored for stateless ones
      * @param {string} [currentTime] - the current time, defaults to now
      * @param {number} [utcOffset] - the UTC offset, defaults to zero
-     * @returns {Promise<TriggerResponse>} the response and any events
+     * @returns {Promise<TriggerResult>} the response and any events
      */
-    private async executeTypeScriptTrigger(data: any, request: any, priorState?: any, currentTime?: string, utcOffset?: number): Promise<TriggerResponse> {
+    private async executeTypeScriptTrigger(data: any, request: any, priorState?: any, currentTime?: string, utcOffset?: number): Promise<TriggerResult> {
         const compiledCode = await this.compileLogic();
         const resolvedTime = currentTime ?? new Date().toISOString();
         const resolvedOffset = utcOffset ?? 0;
@@ -411,7 +418,7 @@ export class TemplateArchiveProcessor {
             arguments: [data, request, priorState, resolvedTime, resolvedOffset]
         });
         if (evalResponse.result) {
-            return evalResponse.result as TriggerResponse;
+            return evalResponse.result as TriggerResult;
         } else {
             throw new Error('Trigger failed with message: ' + evalResponse.message);
         }
@@ -425,9 +432,9 @@ export class TemplateArchiveProcessor {
      * @param {any} data - the data for the template
      * @param {string} [currentTime] - the current time, defaults to now
      * @param {number} [utcOffset] - the UTC offset, defaults to zero
-     * @returns {Promise<InitResponse>} the new state
+     * @returns {Promise<InitResult>} the new state
      */
-    private async executeTypeScriptInit(data: any, currentTime?: string, utcOffset?: number): Promise<InitResponse> {
+    private async executeTypeScriptInit(data: any, currentTime?: string, utcOffset?: number): Promise<InitResult> {
         const compiledCode = await this.compileLogic();
         const logicCode = compiledCode[resolveLogicEntryPoint(Object.keys(compiledCode))].code;
 
@@ -445,7 +452,7 @@ export class TemplateArchiveProcessor {
         if (evalResponse.result) {
             // An inherited (default) init resolves to undefined: return the stateless
             // template's empty placeholder state.
-            const initResponse = await evalResponse.result as InitResponse | undefined;
+            const initResponse = await evalResponse.result as InitResult | undefined;
             return initResponse ?? { state: {} };
         } else {
             throw new Error('Init failed with message: ' + evalResponse.message);
@@ -470,12 +477,12 @@ export class TemplateArchiveProcessor {
      * @param {[string]} currentTime - the current time, defaults to now
      * @param {[number]} utcOffset - the UTC offset, defaults to zero
      * @param {boolean} [enableCompiledLogicCache] - whether to use the compiled logic cache
-     * @returns {Promise<TriggerResponse>} the response and any events
+     * @returns {Promise<TriggerResult>} the response and any events
      * @throws {Error} if the template is stateful and no priorState is supplied, or if an
      * emitted event extends `org.accordproject.runtime.Obligation` and its `contract`
      * back-reference can't be auto-populated (see {@link populateObligationBackReferences})
      */
-    async trigger(data: any, request: any, priorState?: any, currentTime?: string, utcOffset?: number, enableCompiledLogicCache?: boolean): Promise<TriggerResponse> {
+    async trigger(data: any, request: any, priorState?: any, currentTime?: string, utcOffset?: number, enableCompiledLogicCache?: boolean): Promise<TriggerResult> {
         const factory = new Factory(this.template.getModelManager());
         const serializer = new Serializer(factory, this.template.getModelManager(), { validate: true});
 
@@ -501,7 +508,7 @@ export class TemplateArchiveProcessor {
         this.assertRuntimeHierarchy(request, RUNTIME_REQUEST_FQN, 'request');
         this.assertRuntimeHierarchy(priorState, RUNTIME_STATE_FQN, 'state');
 
-        let triggerResponse: TriggerResponse;
+        let triggerResponse: TriggerResult;
         const forceLLM = this.llmConfig?.mode === 'force';
 
         // Run the template's TypeScript logic unless the caller forces the LLM path.
@@ -541,16 +548,16 @@ export class TemplateArchiveProcessor {
      * @param {[string]} currentTime - the current time, defaults to now
      * @param {[number]} utcOffset - the UTC offset, defaults to zero
      * @param {boolean} [enableCompiledLogicCache] - whether to use the compiled logic cache
-     * @returns {Promise<InitResponse>} the new state
+     * @returns {Promise<InitResult>} the new state
      */
-    async init(data: any, currentTime?: string, utcOffset?: number, enableCompiledLogicCache?: boolean): Promise<InitResponse> {
+    async init(data: any, currentTime?: string, utcOffset?: number, enableCompiledLogicCache?: boolean): Promise<InitResult> {
         const factory = new Factory(this.template.getModelManager());
         const serializer = new Serializer(factory, this.template.getModelManager(), { validate: true});
         
         // validate inputs before execution
         if (data) serializer.fromJSON(data);
 
-        let initResponse: InitResponse;
+        let initResponse: InitResult;
         const forceLLM = this.llmConfig?.mode === 'force';
 
         // Run the template's TypeScript logic unless the caller forces the LLM path.

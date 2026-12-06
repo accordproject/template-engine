@@ -66,8 +66,14 @@ describe('SmartLegalContract exports', () => {
         }
         const consumer = path.resolve(__dirname, 'consumer.ts');
         const consumerSource = `
-import { TemplateLogic, TriggerResponse, IClause, IRequest } from '@accordproject/template-engine';
+import { TemplateLogic, TriggerResponse, IClause, IRequest, TemplateArchiveProcessor, TriggerResult, InitResult } from '@accordproject/template-engine';
 interface IData extends IClause { name: string }
+// What the processor returns has its own names, so it does not clash with what logic returns
+export async function run(processor: TemplateArchiveProcessor, data: IData, request: IRequest): Promise<[InitResult, TriggerResult]> {
+    const init: InitResult = await processor.init(data);
+    const triggered: TriggerResult = await processor.trigger(data, request, init.state);
+    return [init, triggered];
+}
 export class Logic extends TemplateLogic<IData> {
     async trigger(data: IData, request: IRequest): Promise<TriggerResponse> {
         return { result: { $class: 'x@1.0.0.Response', $timestamp: request.$timestamp } };

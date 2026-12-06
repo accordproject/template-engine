@@ -16,7 +16,7 @@ import { Template } from '@accordproject/cicero-core';
 import { BaseReasoner, ChatMessage, JsonSchema, SdkLoaders, createReasoner } from './Reasoners';
 import { LLMExecutorConfig } from './LLMConfig';
 import { treeShakeModel } from './ModelManagerSchema';
-import type { TriggerResponse, InitResponse } from '../TemplateArchiveProcessor';
+import type { TriggerResult, InitResult } from '../TemplateArchiveProcessor';
 
 /**
  * A JSON Schema `definitions` map as produced by the tree-shaker: keyed by
@@ -395,26 +395,26 @@ function extractJson(text: string): any {
 }
 
 /**
- * Assert that a parsed value has the shape of an {@link InitResponse}.
+ * Assert that a parsed value has the shape of an {@link InitResult}.
  * @param value - the value to check
  * @throws {Error} if the value is not a valid init response
  * TODO - replace these with Concerto based deserialization:
  * template.getModelManager().getSerializer().fromJSON( json ) 
  * throws error if object is not a valid Concerto instance
  */
-function assertInitShape(value: any): asserts value is InitResponse {
+function assertInitShape(value: any): asserts value is InitResult {
   if (!value || typeof value !== 'object' || !value.state || typeof value.state !== 'object') {
     throw new Error('Invalid init response shape from LLM');
   }
 }
 
 /**
- * Assert that a parsed value has the shape of a {@link TriggerResponse}.
+ * Assert that a parsed value has the shape of a {@link TriggerResult}.
  * @param value - the value to check
  * @param stateless - true when `state` is not required (stateless template)
  * @throws {Error} if the value is not a valid trigger response
  */
-function assertTriggerShape(value: any, stateless = false): asserts value is TriggerResponse {
+function assertTriggerShape(value: any, stateless = false): asserts value is TriggerResult {
   if (!value || typeof value !== 'object')
     throw new Error('Invalid trigger response: not an object');
   if (!value.result || typeof value.result !== 'object')
@@ -630,7 +630,7 @@ export class LLMExecutor {
    * @param utcOffset - the UTC offset, defaults to zero
    * @returns the new state
    */
-  async init(data: any, currentTime?: string, utcOffset?: number): Promise<InitResponse> {
+  async init(data: any, currentTime?: string, utcOffset?: number): Promise<InitResult> {
     if (this.config.verbose) console.log('[LLMExecutor] INIT called');
 
     const context = this.buildSharedContext();
@@ -701,7 +701,7 @@ export class LLMExecutor {
     priorState?: any,
     currentTime?: string,
     utcOffset?: number
-  ): Promise<TriggerResponse> {
+  ): Promise<TriggerResult> {
     if (this.config.verbose) console.log('[LLMExecutor] TRIGGER called');
 
     if (!this.stateless && (!priorState || Object.keys(priorState).length === 0)) {
