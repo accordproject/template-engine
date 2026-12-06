@@ -105,7 +105,7 @@ describe('vocabulary terms in drafting (issue #10)', () => {
         expect(result).toContain('Trump: HEARTS.');
     });
 
-    test('falls back from the region to the language, then to English, then to the raw value', async () => {
+    test('falls back from the region to the language, then to the raw value, never to English', async () => {
         const vocabularyManager = manager(
             // vocabulary files declare lowercase locales; the requested locale need not be
             vocabulary('fr-ca', { HEARTS: 'cœur (CA)' }),
@@ -114,7 +114,18 @@ describe('vocabulary terms in drafting (issue #10)', () => {
         );
         const data = { ...DATA, suits: ['HEARTS', 'SPADES', 'CLUBS', 'DIAMONDS'] };
         const result = await draft('Suits: {{#join suits}}{{/join}}.', { locale: 'fr-CA', vocabularyManager }, data);
-        expect(result).toContain('Suits: cœur (CA), pique, clubs et DIAMONDS.');
+        expect(result).toContain('Suits: cœur (CA), pique, CLUBS et DIAMONDS.');
+    });
+
+    test('drafts the terms of a join in the join\'s own locale', async () => {
+        const vocabularyManager = manager(
+            vocabulary('en', { HEARTS: 'hearts', SPADES: 'spades' }),
+            vocabulary('fr', { HEARTS: 'cœur', SPADES: 'pique' }),
+        );
+        const grammar = 'Suits: {{#join suits locale="fr"}}{{/join}}.';
+        expect(await draft(grammar, { locale: 'en', vocabularyManager })).toContain('Suits: cœur et pique.');
+        // the join's locale is used for the terms even when the draft has no locale
+        expect(await draft(grammar, { vocabularyManager })).toContain('Suits: cœur et pique.');
     });
 
     test('uses the list format of a locale whose rules differ from English', async () => {

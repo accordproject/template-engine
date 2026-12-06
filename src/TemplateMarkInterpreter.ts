@@ -57,27 +57,30 @@ import { CompiledUserLogic } from './UserLogic';
  */
 export type GenerationOptions = RuntimeGenerationOptions & {
     /**
-     * Drafts each enum value as its term in this vocabulary, in `locale`
-     * (issue #10). Ignored without a `locale`.
+     * Drafts each enum value as its term in this vocabulary, in `locale`, or
+     * in a `{{#join}}`'s own locale (issue #10). Ignored without a locale.
      */
     vocabularyManager?: VocabularyManager
 };
 
 /**
- * The vocabulary term for an enum value, in the locale of the generation
- * options. VocabularyManager.getTerm already falls back from a region to its
- * language (`fr-CA`, then `fr`); English is tried last. Returns undefined, so
- * the raw value is drafted, when there is no vocabulary or locale, when the
- * element type is not an enum, or when no locale has a term for the value.
+ * The vocabulary term for an enum value, in `locale` if given, otherwise in
+ * the locale of the generation options. VocabularyManager.getTerm falls back
+ * from a region to its language (`fr-CA`, then `fr`); there is no fallback to
+ * another language, because a template need not be in English. Returns
+ * undefined, so the raw value is drafted, when there is no vocabulary or
+ * locale, when the element type is not an enum, or when the locale and its
+ * language have no term for the value.
  * @param {ModelManager} modelManager - the model manager
  * @param {string} elementType - the fully qualified type of the value
  * @param {*} value - the value read from the data
  * @param {GenerationOptions} [options] - the generation options
+ * @param {string} [locale] - the locale of the block, such as a join's own locale
  * @returns {string | undefined} the term, if there is one
  */
-function enumTerm(modelManager: ModelManager, elementType: string | undefined, value: unknown, options?: GenerationOptions): string | undefined {
+function enumTerm(modelManager: ModelManager, elementType: string | undefined, value: unknown, options?: GenerationOptions, locale?: string): string | undefined {
     const vocabularyManager = options?.vocabularyManager;
-    const locale = options?.locale;
+    locale = locale ?? options?.locale;
     if (!vocabularyManager || !locale || !elementType || typeof value !== 'string' || (ModelUtil as any).isPrimitiveType(elementType)) {
         return undefined;
     }
@@ -91,14 +94,8 @@ function enumTerm(modelManager: ModelManager, elementType: string | undefined, v
     if (!declaration?.isEnum()) {
         return undefined;
     }
-    const locales = locale.split('-')[0].toLowerCase() === 'en' ? [locale] : [locale, 'en'];
-    for (const candidate of locales) {
-        const term = vocabularyManager.getTerm(declaration.getNamespace(), candidate, declaration.getName(), value);
-        if (typeof term === 'string' && term.length > 0) {
-            return term;
-        }
-    }
-    return undefined;
+    const term = vocabularyManager.getTerm(declaration.getNamespace(), locale, declaration.getName(), value);
+    return typeof term === 'string' && term.length > 0 ? term : undefined;
 }
 
 function checkCode(code: ICode) {
@@ -597,8 +594,10 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                     else {
                         context.$class = `${CommonMarkModel.NAMESPACE}.Text`;
                         const drafter = getElementDrafter(introspector, context.elementType);
+                        // the join's own locale, if it has one, for the terms as for the list
+                        const joinLocale = context.locale ?? options?.locale;
                         context.text = joinList(arrayData.map(arrayItem => {
-                            return enumTerm(modelManager, context.elementType, arrayItem, options)
+                            return enumTerm(modelManager, context.elementType, arrayItem, options, joinLocale)
                                 ?? (drafter ? drafter(arrayItem, context.format) : arrayItem as string);
                         }), context, options);
                         delete context.elementType;
