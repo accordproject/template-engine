@@ -36,7 +36,7 @@ export function draftIntegerFormat(value:number,format:NumberDraftFormat) : stri
         const res:string=converter.convert(value);
         return res;
     } else {
-        return format.replace(/0(.)0/gi, function(_a,sep1){
+        return format.replace(/0([^0])0+|0/gi, function(_a,sep1){
             const vs = value.toFixed(0);
             let res = '';
             let i = vs.substring(0,vs.length);
@@ -44,9 +44,11 @@ export function draftIntegerFormat(value:number,format:NumberDraftFormat) : stri
             // be counted as a digit, so -123 would be grouped as -,123.
             const sign = i.startsWith('-') ? '-' : '';
             i = i.substring(sign.length);
-            while (i.length > 3) {
-                res = sep1 + i.substring(i.length - 3) + res;
-                i = i.substring(0, i.length - 3);
+            if (sep1) {
+                while (i.length > 3) {
+                    res = sep1 + i.substring(i.length - 3) + res;
+                    i = i.substring(0, i.length - 3);
+                }
             }
             return sign + i + res;
         });

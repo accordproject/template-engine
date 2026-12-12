@@ -54,6 +54,10 @@ describe('number format', ()=>{
         expect(drafter(80, '0,00')).toBe('80,00');
         expect(drafter(1234.5, '$0.00')).toBe('$1234.50');
         expect(drafter(1234567, '0.0')).toBe('1.234.567');
+        expect(drafter(30, '0')).toBe('30');
+        expect(drafter(-30, '0')).toBe('-30');
+        expect((getDrafter('Integer') as any)(30, '0')).toBe('30');
+        expect((getDrafter('Integer') as any)(1234, '0')).toBe('1234');
     });
     test('should format double to words', ()=>{
         const drafter:any=getDrafter('Double');
