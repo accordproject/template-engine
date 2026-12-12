@@ -42,6 +42,16 @@ describe('number format', ()=>{
         expect((getDrafter('Integer') as any)(123456, '0,0')).toBe('123,456');
         expect((getDrafter('Double') as any)(123456.78, '0,0.00')).toBe('123,456.78');
     });
+    test('should format double with decimal-only formats', ()=>{
+        const drafter:any=getDrafter('Double');
+        expect(drafter(80, '0.00')).toBe('80.00');
+        expect(drafter(60, '0.00')).toBe('60.00');
+        expect(drafter(-80.5, '0.00')).toBe('-80.50');
+        expect(drafter(1234.5, '0.00')).toBe('1234.50');
+        expect(drafter(80, '0.0')).toBe('80.0');
+        expect(drafter(80, '0,00')).toBe('80,00');
+        expect(drafter(1234.5, '$0.00')).toBe('$1234.50');
+    });
     test('should format double to words', ()=>{
         const drafter:any=getDrafter('Double');
         expect(drafter(123.045, TextNumberDraftFormat)).toBe('One Hundred Twenty Three Point Zero Four Five');

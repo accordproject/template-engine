@@ -38,7 +38,20 @@ export function draftDoubleFormat(value:number,format:NumberDraftFormat) : strin
         const res:string=converter.convert(value);
         return res;
     } else {
-        return format.replace(/0(.)0((.)(0+))?/gi, function(_a,sep1,_b,sep2,digits){
+        return format.replace(/0(.)(?:0+)(.)(0+)|0(.)(0+)/gi, function(_a, gSep1, gSep2, gDigits, sSep, sDigits){
+            let sep1 = '';
+            let sep2 = '';
+            let digits = '';
+            if (gSep1 !== undefined) {
+                sep1 = gSep1;
+                sep2 = gSep2;
+                digits = gDigits;
+            } else if (sDigits.length >= 2 || sSep === '.') {
+                sep2 = sSep;
+                digits = sDigits;
+            } else {
+                sep1 = sSep;
+            }
             const len = digits ? digits.length : 0;
             const vs = value.toFixed(len);
             let res = '';
@@ -51,9 +64,11 @@ export function draftDoubleFormat(value:number,format:NumberDraftFormat) : strin
             // be counted as a digit, so -123 would be grouped as -,123.
             const sign = i.startsWith('-') ? '-' : '';
             i = i.substring(sign.length);
-            while (i.length > 3) {
-                res = sep1 + i.substring(i.length - 3) + res;
-                i = i.substring(0, i.length - 3);
+            if (sep1) {
+                while (i.length > 3) {
+                    res = sep1 + i.substring(i.length - 3) + res;
+                    i = i.substring(0, i.length - 3);
+                }
             }
             return sign + i + res;
         });
