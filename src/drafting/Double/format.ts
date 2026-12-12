@@ -38,7 +38,7 @@ export function draftDoubleFormat(value:number,format:NumberDraftFormat) : strin
         const res:string=converter.convert(value);
         return res;
     } else {
-        return format.replace(/0(.)(?:0+)(.)(0+)|0(.)(0+)/gi, function(_a, gSep1, gSep2, gDigits, sSep, sDigits){
+        return format.replace(/0([^0])(?:0+)([^0])(0+)|0([^0])(0+)/gi, function(_a, gSep1, gSep2, gDigits, sSep, sDigits){
             let sep1 = '';
             let sep2 = '';
             let digits = '';
@@ -46,7 +46,7 @@ export function draftDoubleFormat(value:number,format:NumberDraftFormat) : strin
                 sep1 = gSep1;
                 sep2 = gSep2;
                 digits = gDigits;
-            } else if (sDigits.length >= 2 || sSep === '.') {
+            } else if (sDigits.length >= 2) {
                 sep2 = sSep;
                 digits = sDigits;
             } else {

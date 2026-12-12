@@ -48,9 +48,12 @@ describe('number format', ()=>{
         expect(drafter(60, '0.00')).toBe('60.00');
         expect(drafter(-80.5, '0.00')).toBe('-80.50');
         expect(drafter(1234.5, '0.00')).toBe('1234.50');
-        expect(drafter(80, '0.0')).toBe('80.0');
+        expect(drafter(1234567.891, '0.00')).toBe('1234567.89');
+        expect(drafter(1234.5678, '0.000')).toBe('1234.568');
+        expect(drafter(0.0725, '0.0000')).toBe('0.0725');
         expect(drafter(80, '0,00')).toBe('80,00');
         expect(drafter(1234.5, '$0.00')).toBe('$1234.50');
+        expect(drafter(1234567, '0.0')).toBe('1.234.567');
     });
     test('should format double to words', ()=>{
         const drafter:any=getDrafter('Double');
