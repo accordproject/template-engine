@@ -15,6 +15,7 @@
 import { Template } from '@accordproject/cicero-core';
 import {
     AnthropicReasoner,
+    LLMExecutor,
     MistralReasoner,
     OpenAIReasoner,
     SdkLoader,
@@ -50,6 +51,132 @@ function fakeOpenAIModule(content: string) {
     }
     return { module: { default: FakeOpenAI }, constructed };
 }
+
+interface RetryExecutorHarness {
+    config: {
+        mode: 'force';
+        provider: {
+            provider: 'openai';
+            apiKey: string;
+            model: string;
+            retries?: number;
+        };
+    };
+    reasoner: {
+        complete: jest.Mock;
+    };
+    ask(messages: typeof MESSAGES, schema: Record<string, unknown>): Promise<{ content: string }>;
+}
+
+function createRetryExecutor(retries: number | undefined): RetryExecutorHarness {
+    const executor = Object.create(LLMExecutor.prototype) as unknown as RetryExecutorHarness;
+    executor.config = {
+        mode: 'force',
+        provider: {
+            provider: 'openai',
+            apiKey: 'test-key',
+            model: 'test-model',
+            ...(retries === undefined ? {} : { retries }),
+        },
+    };
+    return executor;
+}
+
+describe('LLM retry configuration', () => {
+    test('undefined retries use one retry', async () => {
+        const executor = createRetryExecutor(undefined);
+        executor.reasoner = {
+            complete: jest.fn(async () => {
+                throw new Error('attempt failed');
+            }),
+        };
+
+        await expect(executor.ask(MESSAGES, {})).rejects.toThrow('attempt failed');
+        expect(executor.reasoner.complete).toHaveBeenCalledTimes(2);
+    });
+
+    test('zero retries allow one attempt', async () => {
+        const executor = createRetryExecutor(0);
+        executor.reasoner = {
+            complete: jest.fn(async () => {
+                throw new Error('attempt failed');
+            }),
+        };
+
+        await expect(executor.ask(MESSAGES, {})).rejects.toThrow('attempt failed');
+        expect(executor.reasoner.complete).toHaveBeenCalledTimes(1);
+    });
+
+    test('three retries allow four attempts', async () => {
+        const executor = createRetryExecutor(3);
+        executor.reasoner = {
+            complete: jest.fn(async () => {
+                throw new Error('attempt failed');
+            }),
+        };
+
+        await expect(executor.ask(MESSAGES, {})).rejects.toThrow('attempt failed');
+        expect(executor.reasoner.complete).toHaveBeenCalledTimes(4);
+    });
+
+    test('a successful first attempt does not retry', async () => {
+        const executor = createRetryExecutor(3);
+        executor.reasoner = {
+            complete: jest.fn(async () => ({ content: 'success' })),
+        };
+
+        await expect(executor.ask(MESSAGES, {})).resolves.toEqual({ content: 'success' });
+        expect(executor.reasoner.complete).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+        ['negative', -1],
+        ['fractional', 1.5],
+        ['NaN', NaN],
+        ['Infinity', Infinity],
+        ['unsafe integer', Number.MAX_SAFE_INTEGER + 1],
+    ])('rejects %s retries with zero reasoner invocations', async (_label, retries) => {
+        const executor = createRetryExecutor(retries);
+        executor.reasoner = {
+            complete: jest.fn(async () => ({ content: 'unexpected' })),
+        };
+
+        await expect(executor.ask(MESSAGES, {})).rejects.toEqual(
+            expect.objectContaining({
+                constructor: RangeError,
+                message: `provider.retries must be a non-negative safe integer; received ${String(retries)}`,
+            })
+        );
+        expect(executor.reasoner.complete).not.toHaveBeenCalled();
+    });
+
+    test('exhausted valid retries preserve the final reasoner error', async () => {
+        const executor = createRetryExecutor(2);
+        const finalError = new Error('final attempt failed');
+        executor.reasoner = {
+            complete: jest.fn()
+                .mockRejectedValueOnce(new Error('first attempt failed'))
+                .mockRejectedValueOnce(new Error('second attempt failed'))
+                .mockRejectedValueOnce(finalError),
+        };
+
+        await expect(executor.ask(MESSAGES, {})).rejects.toBe(finalError);
+        expect(executor.reasoner.complete).toHaveBeenCalledTimes(3);
+    });
+
+    test('validates mutable retries at the point of use', async () => {
+        const executor = createRetryExecutor(1);
+        executor.reasoner = {
+            complete: jest.fn(async () => ({ content: 'unexpected' })),
+        };
+        executor.config.provider.retries = -1;
+
+        await expect(executor.ask(MESSAGES, {})).rejects.toThrow(
+            'provider.retries must be a non-negative safe integer'
+        );
+        expect(executor.reasoner.complete).not.toHaveBeenCalled();
+    });
+});
 
 describe('reasoner SDK loading', () => {
     test('uses an injected loader instead of importing the SDK', async () => {

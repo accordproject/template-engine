@@ -599,6 +599,11 @@ export class LLMExecutor {
     schema: JsonSchema
   ): Promise<{ content: string }> {
     const retries = this.config.provider.retries ?? 1;
+    if (!Number.isSafeInteger(retries) || retries < 0) {
+      throw new RangeError(
+        `provider.retries must be a non-negative safe integer; received ${String(retries)}`
+      );
+    }
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= retries; attempt++) {
