@@ -3,6 +3,11 @@ import os from 'os';
 import path from 'path';
 import {Template} from '@accordproject/cicero-core';
 import { TemplateArchiveProcessor, InitResponse, TriggerResponse, resolveLogicEntryPoint } from '../src/TemplateArchiveProcessor';
+// The public entry point: CompiledUserLogic has to be importable from it (#231).
+import { TemplateMarkInterpreter } from '../src';
+import type { CompiledUserLogic } from '../src';
+import { TemplateMarkTransformer } from '@accordproject/markdown-template';
+import { TypeScriptToJavaScriptCompiler } from '../src/TypeScriptToJavaScriptCompiler';
 
 const TEMPLATE_DIR = 'test/archives/latedeliveryandpenalty-typescript';
 
@@ -140,6 +145,79 @@ describe('template archive processor', () => {
         const result = await templateArchiveProcessor.draft(data, 'markdown', {});
         // calc(10.5) === 10.5 * 2.5 === 26.25
         expect(result).toContain('penalty multiplier of 26.25');
+    });
+
+    describe('compileUserLogicForDraft (#231)', () => {
+        const data = {
+            "$class": "io.clause.latedeliveryandpenalty@0.1.0.TemplateModel",
+            "forceMajeure": true,
+            "penaltyDuration": {
+                "$class": "org.accordproject.time@0.3.0.Duration",
+                "amount": 2,
+                "unit": "days"
+            },
+            "penaltyPercentage": 10.5,
+            "capPercentage": 55,
+            "termination": {
+                "$class": "org.accordproject.time@0.3.0.Duration",
+                "amount": 15,
+                "unit": "days"
+            },
+            "fractionalPart": "days",
+            "clauseId": "c88e5ed7-c3e0-4249-a99c-ce9278684ac8",
+            "$identifier": "c88e5ed7-c3e0-4249-a99c-ce9278684ac8"
+        };
+
+        test('should let a TemplateMarkInterpreter evaluate formulas that call a helper from logic/logic.ts', async () => {
+            const template = await Template.fromDirectory('test/archives/formula-uses-logic-helper', {offline: true});
+            const templateArchiveProcessor = new TemplateArchiveProcessor(template);
+            const userLogic: CompiledUserLogic | undefined = await templateArchiveProcessor.compileUserLogicForDraft();
+            expect(userLogic?.symbols).toContain('calc');
+
+            // The result is plain data, so a consumer can send it to a worker.
+            const received: CompiledUserLogic = JSON.parse(JSON.stringify(userLogic));
+            expect(received).toEqual(userLogic);
+
+            const modelManager = template.getModelManager();
+            const templateKind = template.getMetadata().getTemplateType() !== 0 ? 'clause' : 'contract';
+            const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate(
+                { content: template.getTemplate() }, modelManager, templateKind);
+            const engine = new TemplateMarkInterpreter(modelManager, {}, undefined, received);
+            const ciceroMark = await engine.generate(templateMark, data);
+            // calc(10.5) === 10.5 * 2.5 === 26.25
+            expect(JSON.stringify(ciceroMark.toJSON())).toContain('26.25');
+        });
+
+        test('should reuse the compiled logic cache', async () => {
+            const template = await Template.fromDirectory('test/archives/formula-uses-logic-helper', {offline: true});
+            const templateArchiveProcessor = new TemplateArchiveProcessor(template);
+            const compiledCode = await templateArchiveProcessor.compileLogic(true);
+
+            const compileSpy = jest.spyOn(TypeScriptToJavaScriptCompiler.prototype, 'compile');
+            try {
+                const userLogic = await templateArchiveProcessor.compileUserLogicForDraft();
+                expect(compileSpy).not.toHaveBeenCalled();
+                expect(userLogic?.compiledJs).toBe(compiledCode['logic/logic.ts'].code);
+                expect(userLogic?.symbols).toContain('calc');
+            } finally {
+                compileSpy.mockRestore();
+            }
+        });
+
+        test('should compile the logic when the cache is empty', async () => {
+            const template = await Template.fromDirectory('test/archives/formula-uses-logic-helper', {offline: true});
+            const templateArchiveProcessor = new TemplateArchiveProcessor(template);
+
+            const compileSpy = jest.spyOn(TypeScriptToJavaScriptCompiler.prototype, 'compile');
+            try {
+                const userLogic = await templateArchiveProcessor.compileUserLogicForDraft();
+                expect(compileSpy).toHaveBeenCalledTimes(1);
+                expect(userLogic?.prelude).toContain('function calc(');
+                expect(userLogic?.prelude).not.toMatch(/^\s*(import|export)\b/m);
+            } finally {
+                compileSpy.mockRestore();
+            }
+        });
     });
 
     test('should compile logic', async () => {

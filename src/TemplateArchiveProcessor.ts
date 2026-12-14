@@ -155,9 +155,14 @@ export class TemplateArchiveProcessor {
      * returns `undefined` when the template has no TypeScript logic or does not ship
      * a `logic/logic.ts` file (other scripts, such as generated model files, are
      * never used in its place). Reuses the compiled logic cache when it is populated.
+     *
+     * {@link draft} calls this itself. Call it directly to run a
+     * {@link TemplateMarkInterpreter} of your own with the same helpers: pass the
+     * result as the interpreter's `userLogic` constructor argument. The result holds
+     * only strings, so it can be sent to a worker with `postMessage`.
      * @returns {Promise<CompiledUserLogic | undefined>} the compiled user logic, if any
      */
-    private async compileUserLogicForDraft(): Promise<CompiledUserLogic | undefined> {
+    async compileUserLogicForDraft(): Promise<CompiledUserLogic | undefined> {
         if (!this.template.hasLogic()) {
             return undefined;
         }
