@@ -179,6 +179,7 @@
   "jest": {
     "preset": "ts-jest",
     "testEnvironment": "node",
+    "maxWorkers": "50%",
     "testPathIgnorePatterns": [
       "<rootDir>/lib/",
       "<rootDir>/e2e/",
