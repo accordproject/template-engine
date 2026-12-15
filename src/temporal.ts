@@ -15,8 +15,29 @@
 import { Temporal as TemporalPolyfill } from '@js-temporal/polyfill';
 
 /**
- * The TC39 Temporal API that is exposed to template formulas and conditions as
- * `Temporal`. Uses the runtime's built-in implementation when there is one, and
- * the @js-temporal/polyfill implementation otherwise (Node.js 22 and 24, older browsers).
+ * The Temporal classes that formulas and conditions can use. `Now` is left
+ * out: it reads the host clock and ignores the `now` generation option, so
+ * formulas use `temporalNow` instead (#228).
  */
-export const Temporal: typeof TemporalPolyfill = (globalThis as { Temporal?: typeof TemporalPolyfill }).Temporal ?? TemporalPolyfill;
+export type FormulaTemporal = Pick<typeof TemporalPolyfill,
+    'Instant' | 'ZonedDateTime' | 'PlainDate' | 'PlainTime' | 'PlainDateTime' |
+    'PlainYearMonth' | 'PlainMonthDay' | 'Duration'>;
+
+/**
+ * The TC39 Temporal API that is exposed to template formulas and conditions as
+ * `Temporal`. It is always the pinned @js-temporal/polyfill, never the runtime's
+ * built-in implementation, so that a formula gives the same result on every
+ * host (built-in implementations still differ in small ways). The object is
+ * frozen and lists its classes one by one: spreading the namespace would not
+ * work, because a built-in namespace's properties are not enumerable.
+ */
+export const Temporal: FormulaTemporal = Object.freeze({
+    Instant: TemporalPolyfill.Instant,
+    ZonedDateTime: TemporalPolyfill.ZonedDateTime,
+    PlainDate: TemporalPolyfill.PlainDate,
+    PlainTime: TemporalPolyfill.PlainTime,
+    PlainDateTime: TemporalPolyfill.PlainDateTime,
+    PlainYearMonth: TemporalPolyfill.PlainYearMonth,
+    PlainMonthDay: TemporalPolyfill.PlainMonthDay,
+    Duration: TemporalPolyfill.Duration,
+});

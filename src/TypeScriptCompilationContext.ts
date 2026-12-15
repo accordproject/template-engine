@@ -212,7 +212,10 @@ type GenerationOptions = {
         // they need only its type. An import here would be emitted into the
         // compiled code, which the data: URL module loader cannot resolve.
         if (this.formulas) {
-            result += 'declare const Temporal: typeof import(\'@js-temporal/polyfill\').Temporal;\n';
+            // the same classes as src/temporal.ts exposes, without Temporal.Now
+            result += 'declare const Temporal: Pick<typeof import(\'@js-temporal/polyfill\').Temporal, ' +
+                '\'Instant\' | \'ZonedDateTime\' | \'PlainDate\' | \'PlainTime\' | \'PlainDateTime\' | ' +
+                '\'PlainYearMonth\' | \'PlainMonthDay\' | \'Duration\'>;\n';
         }
         // Ambient declarations for top-level symbols in the template's
         // logic/logic.ts so formula expressions like {{% helperFn(...) %}}

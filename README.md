@@ -132,7 +132,7 @@ Formulae and conditions can use these values for the current time:
 | `now` | [dayjs](https://day.js.org) object | the `now` generation option (the `currentTime` argument of `TemplateArchiveProcessor.draft`), or the current time if it isn't set |
 | `temporalNow` | [`Temporal.Instant`](https://tc39.es/proposal-temporal/docs/instant.html) | the same instant as `now` |
 
-The [Temporal](https://tc39.es/proposal-temporal/docs/) API is also available as `Temporal`, for dates, times, time zones and durations. The engine uses the runtime's built-in `Temporal` when it has one, and [@js-temporal/polyfill](https://www.npmjs.com/package/@js-temporal/polyfill) otherwise.
+The [Temporal](https://tc39.es/proposal-temporal/docs/) API is also available as `Temporal`, for dates, times, time zones and durations. It is always the [@js-temporal/polyfill](https://www.npmjs.com/package/@js-temporal/polyfill) version that the engine pins, even on runtimes with a built-in `Temporal`, so a formula gives the same result on every host. `Temporal.Now` is not available, because it reads the host clock and ignores the `now` option: use `temporalNow` instead.
 
 A `Temporal.Instant` has no time zone, so name one when a formula needs a calendar date or a time of day:
 

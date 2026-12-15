@@ -82,6 +82,14 @@ describe('Temporal in formulas', () => {
             expect(values).toEqual(['"2024-03-01"', '1.5']);
         });
 
+        test(`Temporal.Now is undefined in a formula (${mode})`, async () => {
+            const values = await draftFormulas('{{% return (Temporal as any).Now === undefined %}}', {
+                now: '2023-03-17T00:00:00.000Z',
+                childProcessJavaScriptEvaluation,
+            });
+            expect(values).toEqual(['true']);
+        });
+
         // these names are bound for formulas, but a template property of the same name
         // takes precedence, as it did before Temporal and temporalNow were added
         ['Temporal', 'temporalNow', 'jp'].forEach(name => {
@@ -137,6 +145,15 @@ describe('Temporal in the compilation context', () => {
         expect(result.code).not.toContain('@js-temporal/polyfill');
     });
 
+    test('formulas do not type-check Temporal.Now', async () => {
+        const modelManager = new ModelManager();
+        modelManager.addCTOModel(model);
+        const compiler = new TypeScriptToJavaScriptCompiler(modelManager, undefined, [], true);
+        await compiler.initialize();
+        const result = compiler.compile('export const t = Temporal.Now.instant();');
+        expect(result.errors.map((e: { renderedMessage: string }) => e.renderedMessage)).toEqual([expect.stringContaining('Now')]);
+    });
+
     test('template logic does not see Temporal', async () => {
         const result = await compile(false);
         expect(result.code).not.toContain('@js-temporal/polyfill');
@@ -154,23 +171,32 @@ describe('Temporal implementation', () => {
         }
     });
 
-    test('uses the polyfill when the runtime has no Temporal', () => {
+    test('uses the pinned polyfill when the runtime has no Temporal', () => {
         delete (globalThis as { Temporal?: unknown }).Temporal;
         jest.isolateModules(() => {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
             const { Temporal } = require('../src/temporal');
             // eslint-disable-next-line @typescript-eslint/no-require-imports
-            expect(Temporal).toBe(require('@js-temporal/polyfill').Temporal);
+            expect(Temporal.Instant).toBe(require('@js-temporal/polyfill').Temporal.Instant);
         });
     });
 
-    test('uses the runtime Temporal when there is one', () => {
-        const native = { Instant: {} };
-        (globalThis as { Temporal?: unknown }).Temporal = native;
+    test('uses the pinned polyfill even when the runtime has a Temporal', () => {
+        (globalThis as { Temporal?: unknown }).Temporal = { Instant: {}, Now: {} };
         jest.isolateModules(() => {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
             const { Temporal } = require('../src/temporal');
-            expect(Temporal).toBe(native);
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const polyfill = require('@js-temporal/polyfill').Temporal;
+            ['Instant', 'ZonedDateTime', 'PlainDate', 'PlainTime', 'PlainDateTime', 'PlainYearMonth', 'PlainMonthDay', 'Duration']
+                .forEach(name => expect(Temporal[name]).toBe(polyfill[name]));
         });
+    });
+
+    test('leaves out Temporal.Now, and cannot be changed', () => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { Temporal } = require('../src/temporal');
+        expect(Temporal.Now).toBeUndefined();
+        expect(Object.isFrozen(Temporal)).toBe(true);
     });
 });
