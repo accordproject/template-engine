@@ -58,6 +58,12 @@ describe('number format', ()=>{
         expect(drafter(-30, '0')).toBe('-30');
         expect((getDrafter('Integer') as any)(30, '0')).toBe('30');
         expect((getDrafter('Integer') as any)(1234, '0')).toBe('1234');
+        expect((getDrafter('Integer') as any)(1234, '0,0.00')).toBe('1,234.00');
+        expect((getDrafter('Long') as any)(1234, '0,0.00')).toBe('1,234.00');
+        expect((getDrafter('Integer') as any)(1234, '0.00')).toBe('1234.00');
+        expect(drafter(1234.5, '0,0.00 (10 days)')).toBe('1,234.50 (10 days)');
+        expect((getDrafter('Integer') as any)(1234, '0,0.00 (10 days)')).toBe('1,234.00 (10 days)');
+        expect((getDrafter('org.accordproject.money@0.3.0.MonetaryAmount') as any)({ doubleValue: 1234.5, currencyCode: 'USD' }, '0,0.00 (10 days)')).toBe('1,234.50 (10 days)');
     });
     test('should format double to words', ()=>{
         const drafter:any=getDrafter('Double');
