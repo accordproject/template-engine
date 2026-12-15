@@ -1,4 +1,4 @@
-import { ModelManager } from '@accordproject/concerto-core';
+import { Factory, ModelManager, Serializer } from '@accordproject/concerto-core';
 import { CommonMarkModel, CommonMarkTransformer, TemplateMarkModel } from '@accordproject/markdown-common';
 import { transform } from '@accordproject/markdown-transform';
 import { TemplateCompilationError, TemplateMarkInterpreter } from '../src';
@@ -118,6 +118,47 @@ describe('templatemark interpreter', () => {
             if (err instanceof TemplateCompilationError) {
                 expect(err.errors).toMatchSnapshot('compilation errors');
             }
+        });
+    });
+
+    describe('known optional scope bugs (#216)', () => {
+        function loadFixture(name: string) {
+            const fixtureRoot = path.join(__dirname, 'templates', 'known-issues', name);
+            const modelManager = new ModelManager();
+            modelManager.addCTOModel(readFileSync(path.join(fixtureRoot, 'model.cto'), 'utf-8'));
+            const data = JSON.parse(readFileSync(path.join(fixtureRoot, 'data.json'), 'utf-8'));
+            new Serializer(new Factory(modelManager), modelManager).fromJSON(data, { validate: true });
+            const templateMark = loadTemplateMark(fixtureRoot, modelManager);
+            const engine = new TemplateMarkInterpreter(modelManager, CLAUSE_LIBRARY);
+            engine.checkTypes(templateMark);
+            return { engine, templateMark, data };
+        }
+
+        let nullOptional: ReturnType<typeof loadFixture>;
+        let nestedWhenNone: ReturnType<typeof loadFixture>;
+
+        beforeAll(() => {
+            // Keep fixture/data/AST errors outside test.failing so they fail the suite.
+            nullOptional = loadFixture('optional-list-null');
+            nestedWhenNone = loadFixture('optional-list-nested-when-none');
+        });
+
+        async function render(fixture: ReturnType<typeof loadFixture>) {
+            const agreement = await fixture.engine.generate(fixture.templateMark, fixture.data, {
+                now: '2023-03-17T00:00:00.000Z', locale: 'en'
+            });
+            const markdown = await transform(agreement.toJSON(), 'ciceromark', ['ciceromark_unquoted', 'markdown'], null, {});
+            return text(new CommonMarkTransformer().fromMarkdown(markdown));
+        }
+
+        // #216: null should select whenNone instead of evaluating its inactive list.
+        test.failing('renders none for a null object optional containing a list', async () => {
+            expect(await render(nullOptional)).toBe('none');
+        });
+
+        // #216: whenNone should resolve other.tags in the enclosing data scope.
+        test.failing('renders value from a nested optional in whenNone', async () => {
+            expect(await render(nestedWhenNone)).toBe('value');
         });
     });
 
