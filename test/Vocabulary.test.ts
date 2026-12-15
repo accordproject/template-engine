@@ -117,6 +117,14 @@ describe('vocabulary terms in drafting (issue #10)', () => {
         expect(result).toContain('Suits: cœur (CA), pique, CLUBS et DIAMONDS.');
     });
 
+    test('drafts the raw value, not a generated term, when the manager has a missingTermGenerator', async () => {
+        const vocabularyManager = new VocabularyManager({ missingTermGenerator: VocabularyManager.englishMissingTermGenerator });
+        vocabularyManager.addVocabulary(vocabulary('fr', { SPADES: 'pique' }));
+        const result = await draft('Suits: {{#join suits}}{{/join}}. Trump: {{trump}}.', { locale: 'fr-CA', vocabularyManager });
+        expect(result).toContain('Suits: HEARTS et pique. Trump: HEARTS.');
+        expect(result).not.toContain('of the Suit');
+    });
+
     test('drafts the terms of a join in the join\'s own locale', async () => {
         const vocabularyManager = manager(
             vocabulary('en', { HEARTS: 'hearts', SPADES: 'spades' }),

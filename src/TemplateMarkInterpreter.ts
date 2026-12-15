@@ -65,8 +65,9 @@ export type GenerationOptions = RuntimeGenerationOptions & {
 
 /**
  * The vocabulary term for an enum value, in `locale` if given, otherwise in
- * the locale of the generation options. VocabularyManager.getTerm falls back
- * from a region to its language (`fr-CA`, then `fr`); there is no fallback to
+ * the locale of the generation options. The lookup falls back from a region
+ * to its language (`fr-CA`, then `fr`), and never uses the manager's
+ * missingTermGenerator; there is no fallback to
  * another language, because a template need not be in English. Returns
  * undefined, so the raw value is drafted, when there is no vocabulary or
  * locale, when the element type is not an enum, or when the locale and its
@@ -94,8 +95,17 @@ function enumTerm(modelManager: ModelManager, elementType: string | undefined, v
     if (!declaration?.isEnum()) {
         return undefined;
     }
-    const term = vocabularyManager.getTerm(declaration.getNamespace(), locale, declaration.getName(), value);
-    return typeof term === 'string' && term.length > 0 ? term : undefined;
+    // Walk the locale and its shorter prefixes ourselves rather than calling
+    // VocabularyManager.getTerm, which ends with the manager's
+    // missingTermGenerator: that may invent an English label, and a missing
+    // term must draft as the raw value.
+    for (let loc: string = locale; loc.length > 0; loc = loc.substring(0, Math.max(loc.lastIndexOf('-'), 0))) {
+        const term = vocabularyManager.getVocabulary(declaration.getNamespace(), loc)?.getTerm(declaration.getName(), value);
+        if (typeof term === 'string' && term.length > 0) {
+            return term;
+        }
+    }
+    return undefined;
 }
 
 function checkCode(code: ICode) {
