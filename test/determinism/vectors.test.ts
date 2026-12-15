@@ -25,8 +25,11 @@ import { TemplateArchiveProcessor } from '../../src/TemplateArchiveProcessor';
  *
  * The vectors are engine-independent JSON. This runner maps them onto the
  * current TemplateArchiveProcessor: step 0 calls init(), which also loads the
- * logic module, and each later step calls trigger(). A step that throws is a
- * Fault; one that returns is Committed.
+ * logic module, and each later step calls trigger(). A step that returns is
+ * Committed. A step that throws is a Fault only when the error is the one the
+ * vector provokes (FAULT_CAUSES below); any other error is a harness error, such
+ * as a misspelt probe, a compilation or a validation error, and fails the test
+ * instead of standing in for a denial.
  */
 
 const ROOT = 'test/determinism';
@@ -38,13 +41,13 @@ const SPEC = 'docs/sandbox.md';
  * Vectors that this engine does not pass yet, because it runs template logic
  * without a sandbox (#228). A test here passes while the gap remains, and fails
  * once the engine conforms, so the vector can be moved out of this list.
- * `temporal-now` is a gap only on runtimes that have Temporal (Node 26 and later):
- * elsewhere the missing global already ends the trigger in a Fault.
+ * `temporal-now` is a gap on runtimes that have Temporal (Node 26 and later);
+ * elsewhere it is skipped (MISSING_ON_THIS_RUNTIME).
  */
 const KNOWN_GAPS = new Set([
     'date-now', 'date-constructor', 'date-parse', 'performance-now', 'process-hrtime',
     'dayjs-now', 'dayjs-format',
-    ...((globalThis as any).Temporal?.Now ? ['temporal-now'] : []),
+    'temporal-now',
     'init-date-now', 'module-date-now',
     'math-random', 'crypto-random-uuid', 'crypto-get-random-values',
     'set-timeout', 'set-interval', 'set-immediate',
@@ -56,6 +59,26 @@ const KNOWN_GAPS = new Set([
         'exp', 'expm1', 'hypot', 'log', 'log1p', 'log10', 'log2', 'pow', 'sin', 'sinh',
         'tan', 'tanh'].map(fn => `math-${fn}`),
 ]);
+
+/*
+ * The errors that count as a Fault on this engine, by vector. Without a
+ * sandbox (#228) the engine never denies a call, so the only Fault it can give
+ * is the template logic's own uncaught error. Once it enforces docs/sandbox.md,
+ * its denial error is added here for the vectors that expect one.
+ */
+const FAULT_CAUSES: Record<string, RegExp> = {
+    'control-uncaught-error': /the template logic failed/,
+};
+
+/*
+ * Vectors whose probed global does not exist on some runtimes. There the probe
+ * throws a TypeError whatever the engine does, so the vector says nothing about
+ * the engine and is skipped rather than reported as conforming.
+ */
+const MISSING_ON_THIS_RUNTIME: Record<string, boolean> = {
+    'xml-http-request': typeof (globalThis as any).XMLHttpRequest === 'undefined',
+    'temporal-now': !(globalThis as any).Temporal?.Now,
+};
 
 type Step = {
     request: any;
@@ -153,7 +176,12 @@ async function runVector(vector: Vector): Promise<string[]> {
                 body = { response: triggered.result, state: triggered.state };
             }
             result = 'Committed';
-        } catch {
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (!FAULT_CAUSES[vector.id]?.test(message)) {
+                mismatches.push(`step ${i}: harness error: ${message}`);
+                break;
+            }
             result = 'Fault';
             body = undefined;
         }
@@ -198,13 +226,29 @@ describe('determinism vectors', () => {
         expect([...new Set(linked)].sort()).toEqual(vectors.map(v => v.id).sort());
     });
 
-    test('every known gap is a vector', () => {
+    test('every known gap, fault cause and runtime-dependent vector is a vector', () => {
         const ids = new Set(vectors.map(v => v.id));
-        KNOWN_GAPS.forEach(id => expect(ids).toContain(id));
+        [...KNOWN_GAPS, ...Object.keys(FAULT_CAUSES), ...Object.keys(MISSING_ON_THIS_RUNTIME)]
+            .forEach(id => expect(ids).toContain(id));
+    });
+
+    test('a harness error is not taken for a Fault', async () => {
+        const vector = vectors.find(v => v.id === 'control-uncaught-error')!;
+        const misspelt: Vector = {
+            ...vector,
+            id: 'misspelt-probe',
+            steps: vector.steps.map((step, i) => i === 0 ? step : { ...step, request: { ...step.request, probe: 'no-such-probe' } }),
+        };
+        expect(await runVector(misspelt)).toEqual([expect.stringMatching(/^step 1: harness error: .*Unknown probe: no-such-probe/)]);
+        // the same misspelling under a vector that does expect a logic error is still a harness error
+        expect(await runVector({ ...misspelt, id: 'control-uncaught-error' }))
+            .toEqual([expect.stringMatching(/^step 1: harness error: .*Unknown probe: no-such-probe/)]);
     });
 
     describe.each(vectors.map(v => [v.id, v] as [string, Vector]))('%s', (id, vector) => {
-        if (KNOWN_GAPS.has(id)) {
+        if (MISSING_ON_THIS_RUNTIME[id]) {
+            test.skip('its probed global is missing on this runtime', () => undefined);
+        } else if (KNOWN_GAPS.has(id)) {
             test('does not conform yet (known gap, #228)', async () => {
                 const mismatches = await runVector(vector);
                 if (mismatches.length === 0) {

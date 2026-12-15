@@ -193,10 +193,18 @@ the 1.0 runtime is not on `main` yet:
 `npm test` runs the vectors with the other tests. The engine does not run logic in a
 sandbox yet, so most hostile vectors are listed in `KNOWN_GAPS` in the runner. For
 those, the test passes while the gap remains, and fails once the engine conforms, so
-that the vector can be taken off the list. `xml-http-request` already conforms on
-Node, because Node has no `XMLHttpRequest`. It would not conform in a browser. In the
-same way, `temporal-now` conforms on runtimes without `Temporal`, and is a known gap
-only where the runtime has it.
+that the vector can be taken off the list.
+
+The runner counts a thrown error as a Fault only when it is the error the vector
+provokes (`FAULT_CAUSES` in the runner). Without a sandbox, that is only the logic's
+own error in `control-uncaught-error`. Any other error, such as a misspelt probe name
+or a compilation or validation error, fails the test as a harness error instead
+of passing for a denial.
+
+A vector whose probed global does not exist on the runtime says nothing about the
+engine, so it is skipped there: `xml-http-request` on Node, which has no
+`XMLHttpRequest`, and `temporal-now` on runtimes without `Temporal`. Where the runtime
+has `Temporal`, `temporal-now` is a known gap.
 
 ## Not covered here
 
