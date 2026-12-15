@@ -5555,8 +5555,4 @@ exports[`templatemark interpreter should generate optional-list-absent 1`] = `
 }
 `;
 
-exports[`templatemark interpreter should fail to generate optional-list-null 1`] = `[Error: No values found for path '$['person']['tags']' in data {"$class":"optionallistnull@1.0.0.TemplateData","person":null}.]`;
-
 exports[`templatemark interpreter should fail to generate optional-list-relationship 1`] = `[Error: No values found for path '$['person']['tags']' in data {"$class":"optionallistrelationship@1.0.0.TemplateData","person":"resource:optionallistrelationship@1.0.0.Person#alice"}.]`;
-
-exports[`templatemark interpreter should fail to generate optional-list-nested-when-none 1`] = `[Error: No values found for path '$['person']['other']['tags']' in data {"$class":"optionalnestedwhennone@1.0.0.TemplateData","other":{"$class":"optionalnestedwhennone@1.0.0.Person","tags":["value"]}}.]`;
