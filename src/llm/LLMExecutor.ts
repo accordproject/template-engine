@@ -744,7 +744,7 @@ export class LLMExecutor {
       utcOffset: utcOffset ?? 0,
       data,
       request,
-      priorState: priorState ?? {},
+      priorState: this.stateless ? {} : (priorState ?? {}),
       context,
     });
 
