@@ -236,7 +236,11 @@ export class GroqReasoner extends BaseReasoner {
           baseURL: this.config.baseUrl,
           ...this.config.clientOptions,
         }) as GroqClient;
-      })();
+      })().catch(error => {
+        // A failed initialization must not poison subsequent attempts.
+        this.clientPromise = undefined;
+        throw error;
+      });
     }
     return this.clientPromise;
   }
@@ -420,7 +424,11 @@ export class OpenAIReasoner extends BaseReasoner {
           baseURL: 'https://api.openai.com/v1',
           ...this.clientOptions,
         }) as OpenAIClient;
-      })();
+      })().catch(error => {
+        // A failed initialization must not poison subsequent attempts.
+        this.clientPromise = undefined;
+        throw error;
+      });
     }
     return this.clientPromise;
   }
@@ -535,7 +543,11 @@ export class AnthropicReasoner extends BaseReasoner {
           apiKey: this.apiKey,
           ...this.clientOptions,
         }) as AnthropicClient;
-      })();
+      })().catch(error => {
+        // A failed initialization must not poison subsequent attempts.
+        this.clientPromise = undefined;
+        throw error;
+      });
     }
     return this.clientPromise;
   }
@@ -651,7 +663,11 @@ export class OpenAICompatibleReasoner extends BaseReasoner {
           baseURL: this.baseUrl,
           ...this.clientOptions,
         }) as OpenAIClient;
-      })();
+      })().catch(error => {
+        // A failed initialization must not poison subsequent attempts.
+        this.clientPromise = undefined;
+        throw error;
+      });
     }
     return this.clientPromise;
   }
@@ -728,7 +744,11 @@ export class OpenRouterReasoner extends BaseReasoner {
           apiKey: this.apiKey,
           ...this.clientOptions,
         }) as OpenRouterClient;
-      })();
+      })().catch(error => {
+        // A failed initialization must not poison subsequent attempts.
+        this.clientPromise = undefined;
+        throw error;
+      });
     }
     return this.clientPromise;
   }
@@ -839,7 +859,11 @@ export class GoogleReasoner extends BaseReasoner {
           apiKey: this.apiKey,
           ...this.clientOptions,
         }) as GoogleGenAIClient;
-      })();
+      })().catch(error => {
+        // A failed initialization must not poison subsequent attempts.
+        this.clientPromise = undefined;
+        throw error;
+      });
     }
     return this.clientPromise;
   }
@@ -925,7 +949,11 @@ export class MistralReasoner extends BaseReasoner {
           apiKey: this.apiKey,
           ...this.clientOptions,
         }) as MistralClient;
-      })();
+      })().catch(error => {
+        // A failed initialization must not poison subsequent attempts.
+        this.clientPromise = undefined;
+        throw error;
+      });
     }
     return this.clientPromise;
   }

@@ -307,3 +307,203 @@ describe('reasoner SDK loading', () => {
         expect(loader).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('SDK initialization recovery', () => {
+    const providers = [
+        'groq',
+        'openai',
+        'anthropic',
+        'google',
+        'mistral',
+        'openrouter',
+        'ollama',
+        'openai-compatible',
+    ] as const;
+
+    test.each(providers)('%s retries a failed SDK loader', async (provider) => {
+        const constructed = jest.fn();
+        const response = {
+            choices: [{ message: { content: 'recovered' } }],
+        };
+
+        class FakeClient {
+            chat = {
+                completions: { create: async () => response },
+                send: async () => response,
+                complete: async () => response,
+            };
+            messages = {
+                create: async () => ({
+                    content: [{ type: 'text', text: 'recovered' }],
+                }),
+            };
+            models = {
+                generateContent: async () => ({ text: 'recovered' }),
+            };
+
+            constructor() {
+                constructed();
+            }
+        }
+
+        const module = {
+            default: FakeClient,
+            Groq: FakeClient,
+            OpenRouter: FakeClient,
+            GoogleGenAI: FakeClient,
+            Mistral: FakeClient,
+        };
+
+        const loader = jest.fn<ReturnType<SdkLoader>, []>()
+            .mockRejectedValueOnce(new Error('temporary loader failure'))
+            .mockResolvedValue(module);
+
+        const config: Parameters<typeof createReasoner>[0] =
+            provider === 'openai-compatible'
+                ? {
+                    provider,
+                    model: 'test-model',
+                    apiKey: 'test-key',
+                    customEndpoint: 'http://localhost:1234/v1',
+                }
+                : {
+                    provider,
+                    model: 'test-model',
+                    apiKey: 'test-key',
+                };
+
+        const reasoner = createReasoner(config, { [provider]: loader });
+
+        await expect(reasoner.complete(MESSAGES)).rejects.toThrow(
+            'temporary loader failure'
+        );
+
+        await expect(reasoner.complete(MESSAGES)).resolves.toEqual({
+            content: 'recovered',
+        });
+
+        await expect(reasoner.complete(MESSAGES)).resolves.toEqual({
+            content: 'recovered',
+        });
+
+        expect(loader).toHaveBeenCalledTimes(2);
+        expect(constructed).toHaveBeenCalledTimes(1);
+    });
+
+    test('concurrent callers share successful initialization', async () => {
+        const { module, constructed } = fakeOpenAIModule('success');
+
+        const loader = jest.fn<ReturnType<SdkLoader>, []>()
+            .mockResolvedValue(module);
+
+        const reasoner = new OpenAIReasoner(
+            { provider: 'openai', apiKey: 'k', model: 'm' },
+            loader
+        );
+
+        await expect(Promise.all([
+            reasoner.complete(MESSAGES),
+            reasoner.complete(MESSAGES),
+            reasoner.complete(MESSAGES),
+        ])).resolves.toEqual([
+            { content: 'success' },
+            { content: 'success' },
+            { content: 'success' },
+        ]);
+
+        expect(loader).toHaveBeenCalledTimes(1);
+        expect(constructed).toHaveBeenCalledTimes(1);
+    });
+
+    test('recovers when SDK client construction fails', async () => {
+        const { module } = fakeOpenAIModule('success');
+
+        class FailingClient {
+            constructor() {
+                throw new Error('temporary constructor failure');
+            }
+        }
+
+        const loader = jest.fn<ReturnType<SdkLoader>, []>()
+            .mockResolvedValueOnce({ default: FailingClient })
+            .mockResolvedValue(module);
+
+        const reasoner = new OpenAIReasoner(
+            { provider: 'openai', apiKey: 'k', model: 'm' },
+            loader
+        );
+
+        await expect(reasoner.complete(MESSAGES)).rejects.toThrow(
+            'temporary constructor failure'
+        );
+
+        await expect(reasoner.complete(MESSAGES)).resolves.toEqual({
+            content: 'success',
+        });
+
+        expect(loader).toHaveBeenCalledTimes(2);
+    });
+
+    test('LLMExecutor retries recover from an SDK loading failure', async () => {
+        const { module } = fakeOpenAIModule('success');
+
+        const loader = jest.fn<ReturnType<SdkLoader>, []>()
+            .mockRejectedValueOnce(new Error('temporary loader failure'))
+            .mockResolvedValue(module);
+
+        const reasoner = new OpenAIReasoner(
+            { provider: 'openai', apiKey: 'k', model: 'm' },
+            loader
+        );
+
+        const executor = createRetryExecutor(1);
+
+        executor.reasoner = {
+            complete: jest.fn(reasoner.complete.bind(reasoner)),
+        };
+
+        await expect(executor.ask(MESSAGES, {})).resolves.toEqual({
+            content: 'success',
+        });
+
+        expect(loader).toHaveBeenCalledTimes(2);
+        expect(executor.reasoner.complete).toHaveBeenCalledTimes(2);
+    });
+
+    test('a completion failure does not discard a valid SDK client', async () => {
+        const create = jest.fn()
+            .mockRejectedValueOnce(new Error('temporary API failure'))
+            .mockResolvedValue({
+                choices: [{ message: { content: 'success' } }],
+            });
+
+        const constructed = jest.fn();
+
+        class FakeClient {
+            chat = { completions: { create } };
+
+            constructor() {
+                constructed();
+            }
+        }
+
+        const loader = jest.fn<ReturnType<SdkLoader>, []>()
+            .mockResolvedValue({ default: FakeClient });
+
+        const reasoner = new OpenAIReasoner(
+            { provider: 'openai', apiKey: 'k', model: 'm' },
+            loader
+        );
+
+        await expect(reasoner.complete(MESSAGES)).rejects.toThrow(
+            'temporary API failure'
+        );
+
+        await expect(reasoner.complete(MESSAGES)).resolves.toEqual({
+            content: 'success',
+        });
+
+        expect(loader).toHaveBeenCalledTimes(1);
+        expect(constructed).toHaveBeenCalledTimes(1);
+    });
+});
