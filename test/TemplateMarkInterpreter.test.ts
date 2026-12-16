@@ -533,6 +533,72 @@ concept TemplateData {
         });
     });
 
+    // Regression for https://github.com/accordproject/template-engine/issues/243.
+    describe('join blocks with a body', () => {
+        const MODEL = `namespace joinbody@1.0.0
+concept Item {
+    o String name
+    o Double price
+    o String[] tags
+}
+@template
+concept TemplateData {
+    o Item[] items
+    o DateTime[] dates
+    o Double[] prices
+    o Item[] noItems
+}`;
+        const DATA = {
+            $class: 'joinbody@1.0.0.TemplateData',
+            items: [
+                { $class: 'joinbody@1.0.0.Item', name: 'x', price: 1.5, tags: ['a', 'b'] },
+                { $class: 'joinbody@1.0.0.Item', name: 'y', price: 2, tags: ['c'] },
+            ],
+            dates: ['2026-01-05T00:00:00.000Z', '2026-02-10T00:00:00.000Z'],
+            prices: [1, 2.5],
+            noItems: [],
+        };
+
+        async function render(template: string, locale = 'en'): Promise<string> {
+            const modelManager = new ModelManager();
+            modelManager.addCTOModel(MODEL);
+            const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate({ content: template }, modelManager, 'contract');
+            const agreement = await new TemplateMarkInterpreter(modelManager, {}).generate(templateMark, DATA, { locale });
+            const text = (node: any): string => node.value ?? node.text ?? (node.nodes ?? []).map(text).join('');
+            return text(agreement.toJSON());
+        }
+
+        test('drafts each concept with the body', async () => {
+            expect(await render('{{#join items separator=", "}}{{name}} ({{price as "0,0.00"}}){{/join}}'))
+                .toBe('x (1.50), y (2.00)');
+        });
+
+        test('formats primitive items with {{this}} in the body', async () => {
+            expect(await render('{{#join dates separator=", "}}{{this as "D MMMM YYYY"}}{{/join}}'))
+                .toBe('5 January 2026, 10 February 2026');
+            expect(await render('{{#join prices separator=", "}}{{this as "0,0.00"}}{{/join}}'))
+                .toBe('1.00, 2.50');
+        });
+
+        test('joins the drafted items in the generation locale when there is no separator', async () => {
+            expect(await render('{{#join items}}{{name}}{{/join}}', 'en')).toBe('x and y');
+            expect(await render('{{#join items}}{{name}}{{/join}}', 'fr')).toBe('x et y');
+        });
+
+        test('evaluates a join nested in the body', async () => {
+            expect(await render('{{#join items separator="; "}}{{name}}: {{#join tags separator="/"}}{{this}}{{/join}}{{/join}}'))
+                .toBe('x: a/b; y: c');
+        });
+
+        test('generates nothing for an empty array', async () => {
+            expect(await render('{{#join noItems separator=", "}}{{name}}{{/join}}')).toBe('');
+        });
+
+        test('joins numbers without a body instead of throwing', async () => {
+            expect(await render('{{#join prices}}{{/join}}')).toBe('1 and 2.5');
+        });
+    });
+
     // Regression for https://github.com/accordproject/template-engine/issues/233.
     // checkTypes() validates the input TemplateMark, so its error must not use the
     // "Generated invalid agreement" wording that belongs to validateCiceroMark().

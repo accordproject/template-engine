@@ -308,6 +308,64 @@ type RecursiveBlockResult = Record<string, any[]>;
 // the value is an array of agreementmark nodes for the optional block
 type OptionalBlockResult = Record<string, any[]>;
 
+// the key is a path[] joined with '/' from the traverse library
+// the value is the text of the join body for each array item
+type JoinBlockResult = Record<string, string[]>;
+
+/**
+ * Returns the text of a generated AgreementMark node and its children
+ * @param {*} node - the AgreementMark node
+ * @returns {string} the text of the node
+ */
+function nodeText(node: any): string {
+    if (typeof node.value === 'string') {
+        return node.value;
+    }
+    if (typeof node.text === 'string') {
+        return node.text;
+    }
+    return Array.isArray(node.nodes) ? node.nodes.map(nodeText).join('') : '';
+}
+
+/**
+ * Generates the text of the body of all join blocks, once for each array item,
+ * with the array item as the data context
+ * Warning: this is async and recursive
+ * @param {ModelManager} modelManager - the template model
+ * @param {*} clauseLibrary - the clause library
+ * @param {*} templateMark - the TemplateMark JSON document
+ * @param {*} data - the template data JSON
+ * @param {[GenerationOptions]} options - the generation options
+ * @returns {*} the text of each item, for each join block that has a body
+ */
+async function generateJoinBlocks(modelManager: ModelManager, clauseLibrary: object, templateMark: object, data: TemplateData, userLogic: CompiledUserLogic | undefined, options?: GenerationOptions): Promise<JoinBlockResult> {
+    const result: JoinBlockResult = {};
+    const paths = traverse(templateMark).paths();
+    for (let n = 0; n < paths.length; n++) {
+        const thisPath = paths[n];
+        const context = traverse(templateMark).get(thisPath);
+        if (typeof context === 'object' && context.$class && typeof context.$class === 'string' &&
+            JOIN_DEFINITION_RE.test(context.$class) && Array.isArray(context.nodes) && context.nodes.length > 0) {
+            const path = getJsonPath(templateMark, context, thisPath, modelManager);
+            const variableValues = jp.query(data, path, 1);
+            // missing or non-array values are reported when the join itself is generated
+            if (variableValues.length > 0 && Array.isArray(variableValues[0])) {
+                const bodyParagraph = {
+                    $class: `${CommonMarkModel.NAMESPACE}.Paragraph`,
+                    nodes: context.nodes
+                };
+                const texts = [];
+                for (const arrayItem of variableValues[0]) {
+                    const subResult = await generateAgreement(modelManager, clauseLibrary, bodyParagraph, arrayItem, userLogic, options);
+                    texts.push(nodeText(subResult));
+                }
+                result[thisPath.join('/')] = texts;
+            }
+        }
+    }
+    return result;
+}
+
 /**
  * Generates agreementmark for all optional blocks with proper context switching
  * Warning: this is async and recursive
@@ -465,6 +523,8 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
     const foreachBlockResults = await generateRecursiveBlocks(modelManager, clauseLibrary, templateMark, data, FOREACH_DEFINITION_RE, `${CommonMarkModel.NAMESPACE}.Paragraph`, userLogic, options);
     // evaluate all optional blocks (async)
     const optionalBlockResults = await generateOptionalBlocks(modelManager, clauseLibrary, templateMark, data, userLogic, options);
+    // evaluate the body of all join blocks (async)
+    const joinBlockResults = await generateJoinBlocks(modelManager, clauseLibrary, templateMark, data, userLogic, options);
     // traverse the templatemark, creating an output agreementmark tree
     return traverse(templateMark).map(function (context: any) {
         let stopHere = false;
@@ -543,9 +603,15 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                     }
                     else {
                         context.$class = `${CommonMarkModel.NAMESPACE}.Text`;
+                        // a join with a body drafts each item with its body,
+                        // otherwise each item is drafted using its type
+                        const bodyTexts = joinBlockResults[this.path.join('/')];
                         const drafter = getElementDrafter(introspector, context.elementType);
-                        context.text = joinList(arrayData.map(arrayItem => {
-                            return drafter ? drafter(arrayItem, context.format) : arrayItem as string;
+                        context.text = joinList(bodyTexts ? bodyTexts : arrayData.map(arrayItem => {
+                            if (drafter) {
+                                return drafter(arrayItem, context.format);
+                            }
+                            return typeof arrayItem === 'string' ? arrayItem : JSON.stringify(arrayItem);
                         }), context, options);
                         delete context.elementType;
                         delete context.name;
