@@ -3,7 +3,9 @@ import os from 'os';
 import path from 'path';
 import { Template } from '@accordproject/cicero-core';
 import { VocabularyManager } from '@accordproject/concerto-vocabulary';
+import { TemplateMarkTransformer } from '@accordproject/markdown-template';
 import { TemplateArchiveProcessor } from '../src/TemplateArchiveProcessor';
+import { TemplateMarkInterpreter } from '../src/TemplateMarkInterpreter';
 
 // Issue #10: drafting uses the terms of a Concerto vocabulary for enum values.
 
@@ -57,11 +59,20 @@ const FRENCH = manager(vocabulary('fr', { HEARTS: 'cœur', SPADES: 'pique', CLUB
  * @returns {Promise<string>} the drafted markdown
  */
 async function draft(grammar: string, options: Record<string, unknown>, data: Record<string, unknown> = DATA): Promise<string> {
+    const template = await loadTemplate(grammar);
+    return new TemplateArchiveProcessor(template).draft(data, 'markdown', options, NOW);
+}
+
+/**
+ * Loads the test template, with its text replaced by `grammar`.
+ * @param {string} grammar - the template text
+ * @returns {Promise<Template>} the template
+ */
+async function loadTemplate(grammar: string): Promise<Template> {
     const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'template-engine-vocabulary-')), 'template');
     cpSync(TEMPLATE_DIR, dir, { recursive: true });
     writeFileSync(path.join(dir, 'text', 'grammar.tem.md'), grammar);
-    const template = await Template.fromDirectory(dir, { offline: true });
-    return new TemplateArchiveProcessor(template).draft(data, 'markdown', options, NOW);
+    return Template.fromDirectory(dir, { offline: true });
 }
 
 describe('vocabulary terms in drafting (issue #10)', () => {
@@ -152,5 +163,36 @@ describe('vocabulary terms in drafting (issue #10)', () => {
         const result = await draft('Player: {{player}}.', { locale: 'fr', vocabularyManager: FRENCH });
         expect(result).toContain('Player: Alice.');
         expect(result).not.toContain('Joueur');
+    });
+
+    describe('with formulas', () => {
+        // The vocabulary manager is only read by the interpreter: it is not
+        // passed on to the code of formulas and conditions.
+
+        test('does not pass the vocabulary manager to a formula', async () => {
+            const result = await draft('Manager: {{% return typeof (options as any).vocabularyManager %}}.', { locale: 'fr', vocabularyManager: FRENCH });
+            expect(result).toContain('Manager: undefined.');
+        });
+
+        test('evaluates a formula', async () => {
+            const result = await draft('Trump: {{trump}}. Player: {{% return data.player.toUpperCase() %}}.', { locale: 'fr', vocabularyManager: FRENCH });
+            expect(result).toContain('Trump: cœur. Player: ALICE.');
+        });
+
+        test('reports the error of a formula that throws', async () => {
+            await expect(draft('Player: {{% throw new Error(\'formula failed\') %}}.', { locale: 'fr', vocabularyManager: FRENCH }))
+                .rejects.toThrow(/Caught error .*formula failed/);
+        });
+
+        test('evaluates a formula in a child process', async () => {
+            const template = await loadTemplate('Trump: {{trump}}. Player: {{% return data.player.toUpperCase() %}}.');
+            const modelManager = template.getModelManager();
+            const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate({ content: template.getTemplate() }, modelManager, 'contract');
+            const engine = new TemplateMarkInterpreter(modelManager, {});
+            const ciceroMark = await engine.generate(templateMark, DATA, { now: NOW, locale: 'fr', vocabularyManager: FRENCH, childProcessJavaScriptEvaluation: true });
+            const text = JSON.stringify(ciceroMark.toJSON());
+            expect(text).toContain('cœur');
+            expect(text).toContain('ALICE');
+        });
     });
 });

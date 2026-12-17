@@ -168,10 +168,14 @@ async function evaluateJavaScript(clauseLibrary: object, data: TemplateData, fn:
     functionArgNames.push('library');
     functionArgNames.push('options');
 
+    // The vocabulary manager is only read by the interpreter (enumTerm), so it
+    // is not handed to user code.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { vocabularyManager, ...runtimeOptions } = options ?? {};
     const functionArgValues = new Array<any>();
     functionArgValues.push(data);
     functionArgValues.push(clauseLibrary);
-    functionArgValues.push(options);
+    functionArgValues.push(options ? runtimeOptions : options);
 
     // chop the function header and closing
     const expression = fn.substring(fn.indexOf('{') + 1, fn.lastIndexOf('}'));
