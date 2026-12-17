@@ -62,6 +62,7 @@ describe('number format', ()=>{
         expect((getDrafter('Long') as any)(1234, '0,0.00')).toBe('1,234.00');
         expect((getDrafter('Integer') as any)(1234, '0.00')).toBe('1234.00');
         expect(drafter(1234.5, '0,0.00 (10 days)')).toBe('1,234.50 (10 days)');
+        expect(drafter(1234.5, '0,0.00 (0 days)')).toBe('1,234.50 (0 days)');
         expect((getDrafter('Integer') as any)(1234, '0,0.00 (10 days)')).toBe('1,234.00 (10 days)');
         expect((getDrafter('org.accordproject.money@0.3.0.MonetaryAmount') as any)({ doubleValue: 1234.5, currencyCode: 'USD' }, '0,0.00 (10 days)')).toBe('1,234.50 (10 days)');
     });

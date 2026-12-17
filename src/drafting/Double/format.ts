@@ -38,22 +38,7 @@ export function draftDoubleFormat(value:number,format:NumberDraftFormat) : strin
         const res:string=converter.convert(value);
         return res;
     } else {
-        return format.replace(/0([^0])(?:0+)([^0])(0+)|0([^0])(0+)|(?<![0-9])0(?![0-9])/gi, function(_a, gSep1, gSep2, gDigits, sSep, sDigits){
-            let sep1 = '';
-            let sep2 = '';
-            let digits = '';
-            if (gSep1 !== undefined) {
-                sep1 = gSep1;
-                sep2 = gSep2;
-                digits = gDigits;
-            } else if (sSep !== undefined) {
-                if (sDigits.length >= 2) {
-                    sep2 = sSep;
-                    digits = sDigits;
-                } else {
-                    sep1 = sSep;
-                }
-            }
+        const formatNumber = (sep1: string, sep2: string, digits: string): string => {
             const len = digits ? digits.length : 0;
             const vs = value.toFixed(len);
             let res = '';
@@ -73,6 +58,20 @@ export function draftDoubleFormat(value:number,format:NumberDraftFormat) : strin
                 }
             }
             return sign + i + res;
-        });
+        };
+
+        // Only match a standalone `0` when no compound numeric pattern exists,
+        // so literal `0`s in surrounding text (e.g. `0,0.00 (0 days)`) stay intact.
+        if (/0[^0]0+[^0]0+|0[^0]0+/.test(format)) {
+            return format.replace(/0([^0])(?:0+)([^0])(0+)|0([^0])(0+)/gi, (_a, gSep1, gSep2, gDigits, sSep, sDigits) => {
+                if (gSep1 !== undefined) {
+                    return formatNumber(gSep1, gSep2, gDigits);
+                }
+                return sDigits.length >= 2
+                    ? formatNumber('', sSep, sDigits)
+                    : formatNumber(sSep, '', '');
+            });
+        }
+        return format.replace(/(?<![0-9])0(?![0-9])/gi, () => formatNumber('', '', ''));
     }
 }
