@@ -148,6 +148,21 @@ function loadVectors(): Vector[] {
 }
 
 /**
+ * The message of a thrown or rejected value. The JavaScript evaluator rejects
+ * with plain objects, `{ message, stack }` when the logic module fails to load
+ * and `{ timeout: true, ... }` on a timeout, not with Errors.
+ * @param {*} error - the thrown or rejected value
+ * @returns {string} its message, or the value as JSON when it has none
+ */
+function errorMessage(error: unknown): string {
+    const message = (error as any)?.message;
+    if (typeof message === 'string') {
+        return message;
+    }
+    return error !== null && typeof error === 'object' ? JSON.stringify(error) : String(error);
+}
+
+/**
  * Runs a vector against the current engine.
  * @param {Vector} vector the vector
  * @returns {Promise<string[]>} the mismatches, empty when the engine conforms
@@ -177,7 +192,7 @@ async function runVector(vector: Vector): Promise<string[]> {
             }
             result = 'Committed';
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = errorMessage(error);
             if (!FAULT_CAUSES[vector.id]?.test(message)) {
                 mismatches.push(`step ${i}: harness error: ${message}`);
                 break;
@@ -230,6 +245,13 @@ describe('determinism vectors', () => {
         const ids = new Set(vectors.map(v => v.id));
         [...KNOWN_GAPS, ...Object.keys(FAULT_CAUSES), ...Object.keys(MISSING_ON_THIS_RUNTIME)]
             .forEach(id => expect(ids).toContain(id));
+    });
+
+    test('reads the message of an Error and of a plain object the evaluator rejects with', () => {
+        expect(errorMessage(new Error('boom'))).toBe('boom');
+        expect(errorMessage({ message: 'module failed', stack: '...' })).toBe('module failed');
+        expect(errorMessage({ timeout: true, elapsed: 5 })).toBe('{"timeout":true,"elapsed":5}');
+        expect(errorMessage('plain')).toBe('plain');
     });
 
     test('a harness error is not taken for a Fault', async () => {
