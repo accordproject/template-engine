@@ -51,11 +51,21 @@ export {
 } from './LLMConfig';
 
 // Executor: drives a template's request/response/state/event cycle through a
-// reasoner. `InitResponse`/`TriggerResponse` describe its return shapes and
+// reasoner. `InitResult`/`TriggerResult` describe its return shapes and
 // live on the archive processor, not here, but are re-exported for
 // convenience since every executor caller needs them.
 export { LLMExecutor } from './LLMExecutor';
-export type { TriggerResponse, InitResponse } from '../TemplateArchiveProcessor';
+export type { TriggerResult, InitResult } from '../TemplateArchiveProcessor';
+/**
+ * @deprecated Renamed to TriggerResult, so that it is not confused with the
+ * TriggerResponse that template logic returns (exported by the package root).
+ */
+export type { TriggerResult as TriggerResponse } from '../TemplateArchiveProcessor';
+/**
+ * @deprecated Renamed to InitResult, so that it is not confused with the
+ * InitResponse that template logic returns (exported by the package root).
+ */
+export type { InitResult as InitResponse } from '../TemplateArchiveProcessor';
 
 // ModelManager tree-shaking: reduces a template's full Concerto model down to
 // the JSON Schema for just the types reachable from a set of root types.
