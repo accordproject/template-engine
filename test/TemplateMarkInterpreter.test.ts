@@ -549,6 +549,8 @@ concept TemplateData {
     o Item[] noItems
     o Boolean show
     o Boolean hide
+    o String note optional
+    o String title optional
 }`;
         const DATA = {
             $class: 'joinbody@1.0.0.TemplateData',
@@ -561,6 +563,7 @@ concept TemplateData {
             noItems: [],
             show: true,
             hide: false,
+            title: 'Items',
         };
 
         async function render(template: string, locale = 'en'): Promise<string> {
@@ -608,6 +611,15 @@ concept TemplateData {
             expect(await render('{{#if hide}}none{{else}}{{#join items separator=", "}}{{name}}{{/join}}{{/if}}'))
                 .toBe('x, y');
             expect(await render('{{#if show}}{{#if hide}}none{{else}}{{#join items separator=", "}}{{name}}{{/join}}{{/if}}{{/if}}'))
+                .toBe('x, y');
+        });
+
+        test('drafts a join with the body inside both branches of an optional', async () => {
+            expect(await render('{{#optional note}}{{this}}{{else}}{{#join items separator=", "}}{{name}}{{/join}}{{/optional}}'))
+                .toBe('x, y');
+            expect(await render('{{#optional title}}{{this}}: {{#join items separator=", "}}{{name}}{{/join}}{{else}}none{{/optional}}'))
+                .toBe('Items: x, y');
+            expect(await render('{{#if show}}{{#optional note}}{{this}}{{else}}{{#join items separator=", "}}{{name}}{{/join}}{{/optional}}{{/if}}'))
                 .toBe('x, y');
         });
     });

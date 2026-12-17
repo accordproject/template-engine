@@ -329,8 +329,9 @@ function nodeText(node: any): string {
 
 /**
  * Maps the path of a node in the generated tree back to its path in the input
- * TemplateMark. A conditional moves the nodes of its taken branch under 'nodes',
- * so a node under it is reached through 'nodes' instead of 'whenTrue'/'whenFalse'.
+ * TemplateMark. Conditionals and optionals move the nodes of their taken branch
+ * under 'nodes', so a node under them is reached through 'nodes' instead of
+ * 'whenTrue'/'whenFalse' or 'whenSome'/'whenNone'.
  * @param {*} templateMark - the TemplateMark JSON document
  * @param {*} traverseContext - the traverse context of the node being generated
  * @returns {string} the key of the node in the TemplateMark, as used by the pre-passes
@@ -339,9 +340,14 @@ function templateMarkKey(templateMark: object, traverseContext: any): string {
     const path: string[] = [...traverseContext.path];
     let templateNode: any = templateMark;
     for (let n = 0; n < path.length; n++) {
-        if (path[n] === 'nodes' && templateNode && typeof templateNode.$class === 'string' &&
-            CONDITIONAL_DEFINITION_RE.test(templateNode.$class)) {
-            path[n] = traverseContext.parents[n].node.isTrue ? 'whenTrue' : 'whenFalse';
+        if (path[n] === 'nodes' && templateNode && typeof templateNode.$class === 'string') {
+            const generatedNode = traverseContext.parents[n].node;
+            if (CONDITIONAL_DEFINITION_RE.test(templateNode.$class)) {
+                path[n] = generatedNode.isTrue ? 'whenTrue' : 'whenFalse';
+            }
+            else if (OPTIONAL_DEFINITION_RE.test(templateNode.$class)) {
+                path[n] = generatedNode.hasSome ? 'whenSome' : 'whenNone';
+            }
         }
         templateNode = templateNode ? templateNode[path[n]] : undefined;
     }
