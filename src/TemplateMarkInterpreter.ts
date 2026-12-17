@@ -328,6 +328,27 @@ function nodeText(node: any): string {
 }
 
 /**
+ * Maps the path of a node in the generated tree back to its path in the input
+ * TemplateMark. A conditional moves the nodes of its taken branch under 'nodes',
+ * so a node under it is reached through 'nodes' instead of 'whenTrue'/'whenFalse'.
+ * @param {*} templateMark - the TemplateMark JSON document
+ * @param {*} traverseContext - the traverse context of the node being generated
+ * @returns {string} the key of the node in the TemplateMark, as used by the pre-passes
+ */
+function templateMarkKey(templateMark: object, traverseContext: any): string {
+    const path: string[] = [...traverseContext.path];
+    let templateNode: any = templateMark;
+    for (let n = 0; n < path.length; n++) {
+        if (path[n] === 'nodes' && templateNode && typeof templateNode.$class === 'string' &&
+            CONDITIONAL_DEFINITION_RE.test(templateNode.$class)) {
+            path[n] = traverseContext.parents[n].node.isTrue ? 'whenTrue' : 'whenFalse';
+        }
+        templateNode = templateNode ? templateNode[path[n]] : undefined;
+    }
+    return path.join('/');
+}
+
+/**
  * Generates the text of the body of all join blocks, once for each array item,
  * with the array item as the data context
  * Warning: this is async and recursive
@@ -605,7 +626,7 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                         context.$class = `${CommonMarkModel.NAMESPACE}.Text`;
                         // a join with a body drafts each item with its body,
                         // otherwise each item is drafted using its type
-                        const bodyTexts = joinBlockResults[this.path.join('/')];
+                        const bodyTexts = joinBlockResults[templateMarkKey(templateMark, this)];
                         const drafter = getElementDrafter(introspector, context.elementType);
                         context.text = joinList(bodyTexts ? bodyTexts : arrayData.map(arrayItem => {
                             if (drafter) {

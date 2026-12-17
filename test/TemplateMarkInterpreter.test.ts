@@ -547,6 +547,8 @@ concept TemplateData {
     o DateTime[] dates
     o Double[] prices
     o Item[] noItems
+    o Boolean show
+    o Boolean hide
 }`;
         const DATA = {
             $class: 'joinbody@1.0.0.TemplateData',
@@ -557,6 +559,8 @@ concept TemplateData {
             dates: ['2026-01-05T00:00:00.000Z', '2026-02-10T00:00:00.000Z'],
             prices: [1, 2.5],
             noItems: [],
+            show: true,
+            hide: false,
         };
 
         async function render(template: string, locale = 'en'): Promise<string> {
@@ -596,6 +600,15 @@ concept TemplateData {
 
         test('joins numbers without a body instead of throwing', async () => {
             expect(await render('{{#join prices}}{{/join}}')).toBe('1 and 2.5');
+        });
+
+        test('drafts a join with the body inside both branches of a conditional', async () => {
+            expect(await render('{{#if show}}{{#join items separator=", "}}{{name}}{{/join}}{{else}}none{{/if}}'))
+                .toBe('x, y');
+            expect(await render('{{#if hide}}none{{else}}{{#join items separator=", "}}{{name}}{{/join}}{{/if}}'))
+                .toBe('x, y');
+            expect(await render('{{#if show}}{{#if hide}}none{{else}}{{#join items separator=", "}}{{name}}{{/join}}{{/if}}{{/if}}'))
+                .toBe('x, y');
         });
     });
 
