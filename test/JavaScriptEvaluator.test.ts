@@ -145,6 +145,179 @@ describe('javascript evaluator', () => {
     });
 });
 
+describe('javascript evaluator in-process error normalization', () => {
+    function throwInProcess(value: unknown) {
+        return javaScriptEvaluator.evalDangerously({
+            code: 'throw err;',
+            argumentNames: ['err'],
+            arguments: [value]
+        });
+    }
+
+    test('preserves the exact TypeError and its property descriptors', async () => {
+        const cause = new Error('root cause');
+        const originalError = Object.assign(new TypeError('original failure', { cause }), { code: 'ERR_ORIGINAL' });
+        const descriptors = Object.getOwnPropertyDescriptors(originalError);
+
+        await expect(throwInProcess(originalError)).rejects.toBe(originalError);
+        expect(Object.getOwnPropertyDescriptors(originalError)).toEqual(descriptors);
+        expect(Object.getOwnPropertyDescriptor(originalError, 'cause')?.value).toBe(cause);
+    });
+
+    test('preserves standard Error instance, message, and stack trace', async () => {
+        const promise = javaScriptEvaluator.evalDangerously({
+            code: 'throw new Error("standard error");',
+            argumentNames: [],
+            arguments: []
+        });
+
+        await expect(promise).rejects.toBeInstanceOf(Error);
+        const err = await promise.catch(e => e);
+        expect(err.message).toBe('standard error');
+        expect(err.stack).toContain('standard error');
+        expect(String(err)).toBe('Error: standard error');
+    });
+
+    test('preserves Error subclasses and their specific prototypes', async () => {
+        const promise = javaScriptEvaluator.evalDangerously({
+            code: 'throw new RangeError("index out of bounds");',
+            argumentNames: [],
+            arguments: []
+        });
+
+        await expect(promise).rejects.toBeInstanceOf(RangeError);
+        await expect(promise).rejects.toBeInstanceOf(Error);
+        const err = await promise.catch(e => e);
+        expect(err.name).toBe('RangeError');
+        expect(err.message).toBe('index out of bounds');
+        expect(String(err)).toBe('RangeError: index out of bounds');
+    });
+
+    test('preserves nested Error cause', async () => {
+        const promise = javaScriptEvaluator.evalDangerously({
+            code: 'throw new Error("outer error", { cause: new TypeError("inner root cause") });',
+            argumentNames: [],
+            arguments: []
+        });
+
+        await expect(promise).rejects.toBeInstanceOf(Error);
+        const err = await promise.catch(e => e);
+        expect(err.message).toBe('outer error');
+        expect((err as any).cause).toBeInstanceOf(TypeError);
+        expect(((err as any).cause as TypeError).message).toBe('inner root cause');
+    });
+
+    test.each([
+        ['string failure', 'string failure'],
+        [404, '404'],
+        [false, 'false'],
+        [null, 'null'],
+        [undefined, 'undefined'],
+        [Symbol('failure'), 'Symbol(failure)'],
+        [42n, '42'],
+        [{}, '[object Object]'],
+        [{ message: 404 }, '[object Object]'],
+    ])('normalizes a thrown %p using its string representation', async (value, detail) => {
+        const result = throwInProcess(value);
+        await expect(result).rejects.toBeInstanceOf(Error);
+        const err = await result.catch(error => error);
+        expect(err.message).toBe(`Non-Error value thrown: ${detail}`);
+        expect(Object.getOwnPropertyDescriptor(err, 'cause')?.value).toBe(value);
+        expect(Object.hasOwn(err, 'cause')).toBe(true);
+    });
+
+    test('normalizes plain object with message property and preserves it as cause', async () => {
+        const thrown = { message: 'custom object error', stack: 'original object stack', code: 'ERR_CUSTOM' };
+        const promise = throwInProcess(thrown);
+
+        await expect(promise).rejects.toBeInstanceOf(Error);
+        const err = await promise.catch(e => e);
+        expect(err.message).toBe('Non-Error value thrown: custom object error');
+        expect(err.stack).toBe('original object stack');
+        expect(err.cause).toBe(thrown);
+        expect(Object.getOwnPropertyDescriptor(err, 'cause')).toEqual({
+            value: thrown, enumerable: false, writable: true, configurable: true
+        });
+    });
+
+    test.each<[string, object]>([
+        ['message getter', { get message() { throw new Error('message getter failed'); } }],
+        ['string conversion', { toString() { throw new Error('string conversion failed'); } }],
+    ])('describes a thrown object when its %s fails', async (_operation, thrown) => {
+        const promise = throwInProcess(thrown);
+
+        await expect(promise).rejects.toBeInstanceOf(Error);
+        const err = await promise.catch(e => e);
+        expect(err.message).toBe('Non-Error value thrown: a value of type object that could not be converted to a string');
+        expect(err.cause).toBe(thrown);
+    });
+
+    test('keeps the wrapper stack if reading the original stack fails', async () => {
+        const thrown = {
+            message: 'stack unavailable',
+            get stack() { throw new Error('stack getter failed'); }
+        };
+
+        await expect(throwInProcess(thrown)).rejects.toMatchObject({
+            message: 'Non-Error value thrown: stack unavailable',
+            stack: expect.stringContaining('Error: Non-Error value thrown: stack unavailable')
+        });
+    });
+
+    test('normalizes compilation SyntaxError from new Function', async () => {
+        const promise = javaScriptEvaluator.evalDangerously({
+            code: 'const a = {;',
+            argumentNames: [],
+            arguments: []
+        });
+
+        await expect(promise).rejects.toBeInstanceOf(SyntaxError);
+        const err = await promise.catch(e => e);
+        expect(err.message).toBeTruthy();
+    });
+
+    test('normalizes explicit missing function name rejection in templateLogic path', async () => {
+        const promise = javaScriptEvaluator.evalDangerously({
+            templateLogic: true,
+            code: 'export default class MyLogic {}',
+            argumentNames: [],
+            arguments: []
+        });
+
+        await expect(promise).rejects.toBeInstanceOf(Error);
+        const err = await promise.catch(e => e);
+        expect(err.message).toBe('No function name specified for template logic');
+    });
+
+    test('normalizes module dynamic import failure in templateLogic path', async () => {
+        const promise = javaScriptEvaluator.evalDangerously({
+            templateLogic: true,
+            functionName: 'trigger',
+            code: 'export default class ??? syntax error',
+            argumentNames: [],
+            arguments: []
+        });
+
+        await expect(promise).rejects.toBeInstanceOf(Error);
+        const err = await promise.catch(e => e);
+        expect(err.message).toBeTruthy();
+    });
+
+    test('normalizes constructor failure in templateLogic path', async () => {
+        const promise = javaScriptEvaluator.evalDangerously({
+            templateLogic: true,
+            functionName: 'trigger',
+            code: 'export default class FailingLogic { constructor() { throw new TypeError("constructor exploded"); } }',
+            argumentNames: [],
+            arguments: []
+        });
+
+        await expect(promise).rejects.toBeInstanceOf(TypeError);
+        const err = await promise.catch(e => e);
+        expect(err.message).toBe('constructor exploded');
+    });
+});
+
 describe('javascript evaluator request deadlines', () => {
     let evaluator: JavaScriptEvaluator;
     let workers: ChildProcess[];
