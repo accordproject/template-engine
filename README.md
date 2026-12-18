@@ -123,6 +123,24 @@ This AgreementMark JSON document can then be passed to the `@accordproject/markd
 }
 ```
 
+### Drafting enum values with vocabulary terms
+
+By default an enum value is drafted as its raw value (`HEARTS`). To draft it as its term in a [Concerto vocabulary](https://concerto.accordproject.org/docs/design/specification/model-vocabulary), pass a `VocabularyManager` and a `locale` in the draft options:
+
+```typescript
+import { VocabularyManager } from '@accordproject/concerto-vocabulary';
+
+const vocabularyManager = new VocabularyManager();
+vocabularyManager.addVocabulary(frenchVocabularyYaml); // e.g. `locale: fr`, `- HEARTS: "cœur"`
+
+const processor = new TemplateArchiveProcessor(template);
+const markdown = await processor.draft(data, 'markdown', { locale: 'fr-CA', vocabularyManager });
+```
+
+- `locale` has no effect without a `vocabularyManager`, and a `vocabularyManager` has no effect without a locale.
+- A `{{#join}}` with its own `locale="..."` looks its terms up in that locale.
+- A missing term falls back from the region to the language (`fr-CA`, then `fr`). If neither has a term, the raw value is drafted. There is no fallback to another language, and the manager's `missingTermGenerator` is not used.
+
 ## Next Steps
 
 The Hello World example just scratches the surface of what can be accomplished! TemplateMark can define optional sections, conditional sections, TypeScript formulae/calculations and even reference external data.

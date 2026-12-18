@@ -42,11 +42,71 @@ import {
     NAVIGATION_NODES
 } from './TemplateMarkNodes';
 import { TemplateMarkToJavaScriptCompiler, hasUserCode } from './TemplateMarkToJavaScriptCompiler';
+import type { VocabularyManager } from '@accordproject/concerto-vocabulary';
 import { CodeType, ICode } from './model-gen/org.accordproject.templatemark@0.5.0';
-import { GenerationOptions, joinList } from './TypeScriptRuntime';
+import { GenerationOptions as RuntimeGenerationOptions, joinList } from './TypeScriptRuntime';
 import { getTemplateClassDeclaration } from './utils';
 import { EvalResponse, JavaScriptEvaluator } from './JavaScriptEvaluator';
 import { CompiledUserLogic } from './UserLogic';
+
+/**
+ * The options of {@link TemplateMarkInterpreter.generate}: the runtime options,
+ * plus the ones only the interpreter reads. They are declared here rather than
+ * in TypeScriptRuntime, whose GenerationOptions is copied into the generated
+ * template code (TypeScriptCompilationContext), which never sees a vocabulary.
+ */
+export type GenerationOptions = RuntimeGenerationOptions & {
+    /**
+     * Drafts each enum value as its term in this vocabulary, in `locale`, or
+     * in a `{{#join}}`'s own locale (issue #10). Ignored without a locale.
+     */
+    vocabularyManager?: VocabularyManager
+};
+
+/**
+ * The vocabulary term for an enum value, in `locale` if given, otherwise in
+ * the locale of the generation options. The lookup falls back from a region
+ * to its language (`fr-CA`, then `fr`), and never uses the manager's
+ * missingTermGenerator; there is no fallback to
+ * another language, because a template need not be in English. Returns
+ * undefined, so the raw value is drafted, when there is no vocabulary or
+ * locale, when the element type is not an enum, or when the locale and its
+ * language have no term for the value.
+ * @param {ModelManager} modelManager - the model manager
+ * @param {string} elementType - the fully qualified type of the value
+ * @param {*} value - the value read from the data
+ * @param {GenerationOptions} [options] - the generation options
+ * @param {string} [locale] - the locale of the block, such as a join's own locale
+ * @returns {string | undefined} the term, if there is one
+ */
+function enumTerm(modelManager: ModelManager, elementType: string | undefined, value: unknown, options?: GenerationOptions, locale?: string): string | undefined {
+    const vocabularyManager = options?.vocabularyManager;
+    locale = locale ?? options?.locale;
+    if (!vocabularyManager || !locale || !elementType || typeof value !== 'string' || (ModelUtil as any).isPrimitiveType(elementType)) {
+        return undefined;
+    }
+    let declaration;
+    try {
+        declaration = modelManager.getType(elementType);
+    }
+    catch {
+        return undefined; // not a declared type, so not an enum
+    }
+    if (!declaration?.isEnum()) {
+        return undefined;
+    }
+    // Walk the locale and its shorter prefixes ourselves rather than calling
+    // VocabularyManager.getTerm, which ends with the manager's
+    // missingTermGenerator: that may invent an English label, and a missing
+    // term must draft as the raw value.
+    for (let loc: string = locale; loc.length > 0; loc = loc.substring(0, Math.max(loc.lastIndexOf('-'), 0))) {
+        const term = vocabularyManager.getVocabulary(declaration.getNamespace(), loc)?.getTerm(declaration.getName(), value);
+        if (typeof term === 'string' && term.length > 0) {
+            return term;
+        }
+    }
+    return undefined;
+}
 
 function checkCode(code: ICode) {
     if (code.type !== CodeType.ES_2020) {
@@ -108,10 +168,14 @@ async function evaluateJavaScript(clauseLibrary: object, data: TemplateData, fn:
     functionArgNames.push('library');
     functionArgNames.push('options');
 
+    // The vocabulary manager is only read by the interpreter (enumTerm), so it
+    // is not handed to user code.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { vocabularyManager, ...runtimeOptions } = options ?? {};
     const functionArgValues = new Array<any>();
     functionArgValues.push(data);
     functionArgValues.push(clauseLibrary);
-    functionArgValues.push(options);
+    functionArgValues.push(options ? runtimeOptions : options);
 
     // chop the function header and closing
     const expression = fn.substring(fn.indexOf('{') + 1, fn.lastIndexOf('}'));
@@ -544,8 +608,11 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                     else {
                         context.$class = `${CommonMarkModel.NAMESPACE}.Text`;
                         const drafter = getElementDrafter(introspector, context.elementType);
+                        // the join's own locale, if it has one, for the terms as for the list
+                        const joinLocale = context.locale ?? options?.locale;
                         context.text = joinList(arrayData.map(arrayItem => {
-                            return drafter ? drafter(arrayItem, context.format) : arrayItem as string;
+                            return enumTerm(modelManager, context.elementType, arrayItem, options, joinLocale)
+                                ?? (drafter ? drafter(arrayItem, context.format) : arrayItem as string);
                         }), context, options);
                         delete context.elementType;
                         delete context.name;
@@ -583,14 +650,16 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                         // convert the value to a string, optionally using the formatter
                         const variableValue = variableValues[0];
                         const drafter = getElementDrafter(introspector, context.elementType);
-                        context.value = drafter ? drafter(variableValue, context.format) : JSON.stringify(variableValue) as string;
+                        context.value = enumTerm(modelManager, context.elementType, variableValue, options)
+                            ?? (drafter ? drafter(variableValue, context.format) : JSON.stringify(variableValue) as string);
                     }
                 }
                 else {
                     // a list of enum values or primitives brings us here
                     const variableValue = data;
                     const drafter = getElementDrafter(introspector, context.elementType);
-                    context.value = drafter ? drafter(variableValue, context.format) : JSON.stringify(variableValue) as string;
+                    context.value = enumTerm(modelManager, context.elementType, variableValue, options)
+                        ?? (drafter ? drafter(variableValue, context.format) : JSON.stringify(variableValue) as string);
                 }
             }
 
