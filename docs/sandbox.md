@@ -247,6 +247,29 @@ await processor.trigger(data, request, state, now); // throws a SandboxFault on 
   anything that never resolves is an `UNCAUGHT` Fault.
 - **Formulas** in template text and the LLM executor are not sandboxed.
 
+## Lint
+
+In Agreement 1.0, template code keeps to these rules by convention and lint. The engine's
+lint is `TemplateArchiveProcessor.lintLogic()` (or `lintLogic(source)` for one file). It
+reads the logic's syntax tree and warns, with a line and column, about:
+
+| Rule | Finds |
+| --- | --- |
+| `denied-global` | a global this page denies, used directly (`Date.now()`, `new Date()`) or through `globalThis`, `window` or `self` |
+| `denied-math` | `Math.random` and the implementation-approximated `Math` functions |
+| `denied-module` | an import of `dayjs` |
+| `dynamic-import` | `import()` |
+| `locale-dependent` | `Intl`, `toLocale*` and `localeCompare`, whose output depends on the engine's locale data |
+
+The findings are warnings: a template still runs. A name the file declares itself, such
+as a parameter called `process`, isn't a finding, and neither are types (`d: Date`) or
+property names. The lint has no type information, so a global reached through an alias
+(`const g = globalThis; g.fetch()`) needs the sandbox. Generated model code isn't checked.
+
+Run over cicero-template-library (`89d82ef`), it finds something in all 51 templates
+with logic: 113 uses of `Date`, mostly `$timestamp: new Date().toISOString()`, which
+the `now` argument replaces, and 6 of `Math.pow`.
+
 ## Not covered here
 
 - **Fault shape.** Stable Fault kinds (`UNCAUGHT`, `DENIED`, `INVALID_STATE`, `LIMIT`)

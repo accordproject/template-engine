@@ -257,6 +257,8 @@ try {
 
 Logic that uses `Date`, `Math.random`, timers, `fetch` or another denied global then ends in a `SandboxFault`, even if it catches the error. Take the time from the `now` argument of `init` and `trigger` instead of `new Date()`. In a browser build, pass `{ sandbox: { loadQuickJS: () => import('quickjs-emscripten') } }`. Without the option, nothing changes.
 
+To see what a template would trip over before turning the sandbox on, run `await processor.lintLogic()`. It lists each use of a denied global, `dayjs`, `import()` or locale-dependent formatting, with its line and column.
+
 ## LLM providers
 
 The optional [LLM executor](docs/llm-executor.md) talks to providers through their official

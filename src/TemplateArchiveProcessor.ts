@@ -29,6 +29,7 @@ import { LLMExecutor } from './llm/LLMExecutor';
 import { LLMExecutorConfig } from './llm/LLMConfig';
 import { SdkLoaders } from './llm/Reasoners';
 import { QuickJSSandbox, SandboxOptions } from './sandbox/QuickJSSandbox';
+import { lintLogic, LogicLintWarning } from './lint/logicLint';
 import {
     isAssignableTo,
     RUNTIME_REQUEST_FQN,
@@ -213,6 +214,30 @@ export class TemplateArchiveProcessor {
             this.template.getTemplateModel().getFullyQualifiedName(),
             logicScript.getContents(),
         );
+    }
+
+    /**
+     * Checks the template's TypeScript logic for code that can give different
+     * results on different engines or on replay: the globals docs/sandbox.md
+     * denies, `dayjs`, dynamic `import()`, and locale-dependent formatting
+     * (#228). The findings are warnings; they do not stop the template running.
+     * Generated model code is not checked.
+     * @returns {Promise<LogicLintWarning[]>} the findings, by file and position
+     */
+    async lintLogic(): Promise<LogicLintWarning[]> {
+        if (!this.template.hasLogic() || this.template.getLogicManager().getLanguage() !== 'typescript') {
+            return [];
+        }
+        const scripts: Array<Script> = this.template.getLogicManager().getScriptManager().getScriptsForTarget('typescript');
+        const warnings: LogicLintWarning[] = [];
+        for (const script of scripts) {
+            const file = script.getIdentifier();
+            if (!file.endsWith('.ts') || file.endsWith('.d.ts') || /(^|\/)generated\//.test(file)) {
+                continue;
+            }
+            warnings.push(...await lintLogic(script.getContents(), file));
+        }
+        return warnings;
     }
 
     /**
