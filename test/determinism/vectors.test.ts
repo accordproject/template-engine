@@ -19,6 +19,7 @@ import { readdirSync, readFileSync, statSync } from 'fs';
 import path from 'path';
 import { Template } from '@accordproject/cicero-core';
 import { TemplateArchiveProcessor } from '../../src/TemplateArchiveProcessor';
+import { SandboxFault } from '../../src/sandbox/QuickJSSandbox';
 
 /*
  * Runner for the determinism conformance vectors described in docs/sandbox.md.
@@ -30,6 +31,10 @@ import { TemplateArchiveProcessor } from '../../src/TemplateArchiveProcessor';
  * vector provokes (FAULT_CAUSES below); any other error is a harness error, such
  * as a misspelt probe, a compilation or a validation error, and fails the test
  * instead of standing in for a denial.
+ *
+ * Every vector also runs with the engine's opt-in sandbox (#228). There a step
+ * is a Fault when it ends in a SandboxFault for a denial, or for the logic's own
+ * error that the vector provokes, and every vector must conform.
  */
 
 const ROOT = 'test/determinism';
@@ -38,8 +43,9 @@ const VECTORS = path.join(ROOT, 'vectors');
 const SPEC = 'docs/sandbox.md';
 
 /*
- * Vectors that this engine does not pass yet, because it runs template logic
- * without a sandbox (#228). A test here passes while the gap remains, and fails
+ * Vectors that this engine does not pass without its opt-in sandbox (#228),
+ * because it then runs template logic in the host. With the sandbox, every
+ * vector must conform. A test here passes while the gap remains, and fails
  * once the engine conforms, so the vector can be moved out of this list.
  * `temporal-now` is a gap on runtimes that have Temporal (Node 26 and later);
  * elsewhere it is skipped (MISSING_ON_THIS_RUNTIME).
@@ -61,10 +67,10 @@ const KNOWN_GAPS = new Set([
 ]);
 
 /*
- * The errors that count as a Fault on this engine, by vector. Without a
- * sandbox (#228) the engine never denies a call, so the only Fault it can give
- * is the template logic's own uncaught error. Once it enforces docs/sandbox.md,
- * its denial error is added here for the vectors that expect one.
+ * The logic's own errors that count as a Fault, by vector. Without the sandbox
+ * (#228) the engine never denies a call, so the only Fault it can give is the
+ * template logic's own uncaught error. With the sandbox, a denial is a Fault
+ * too (isExpectedFault below).
  */
 const FAULT_CAUSES: Record<string, RegExp> = {
     'control-uncaught-error': /the template logic failed/,
@@ -167,13 +173,31 @@ function errorMessage(error: unknown): string {
  * @param {Vector} vector the vector
  * @returns {Promise<string[]>} the mismatches, empty when the engine conforms
  */
-async function runVector(vector: Vector): Promise<string[]> {
+/**
+ * Whether an error that a step threw is the Fault the vector expects.
+ * @param {Vector} vector the vector
+ * @param {unknown} error the error
+ * @param {boolean} sandboxed whether the step ran in the sandbox
+ * @returns {boolean} true for a Fault, false for a harness error
+ */
+function isExpectedFault(vector: Vector, error: unknown, sandboxed: boolean): boolean {
+    const cause = FAULT_CAUSES[vector.id];
+    if (!sandboxed) {
+        return cause?.test(errorMessage(error)) ?? false;
+    }
+    if (!(error instanceof SandboxFault)) {
+        return false;
+    }
+    return error.kind === 'DENIED' || (error.kind === 'UNCAUGHT' && (cause?.test(error.message) ?? false));
+}
+
+async function runVector(vector: Vector, sandboxed = false): Promise<string[]> {
     const doc = vector.agreement.documents.find(d => d.documentId === vector.agreement.primary);
     if (!doc) {
         return [`primary document ${vector.agreement.primary} not found`];
     }
     const template = await Template.fromDirectory(path.join(ARCHIVES, doc.template.hash), { offline: true });
-    const processor = new TemplateArchiveProcessor(template);
+    const processor = new TemplateArchiveProcessor(template, undefined, undefined, sandboxed ? { sandbox: true } : undefined);
 
     const mismatches: string[] = [];
     let state: any;
@@ -192,9 +216,8 @@ async function runVector(vector: Vector): Promise<string[]> {
             }
             result = 'Committed';
         } catch (error) {
-            const message = errorMessage(error);
-            if (!FAULT_CAUSES[vector.id]?.test(message)) {
-                mismatches.push(`step ${i}: harness error: ${message}`);
+            if (!isExpectedFault(vector, error, sandboxed)) {
+                mismatches.push(`step ${i}: harness error: ${errorMessage(error)}`);
                 break;
             }
             result = 'Fault';
@@ -265,6 +288,24 @@ describe('determinism vectors', () => {
         // the same misspelling under a vector that does expect a logic error is still a harness error
         expect(await runVector({ ...misspelt, id: 'control-uncaught-error' }))
             .toEqual([expect.stringMatching(/^step 1: harness error: .*Unknown probe: no-such-probe/)]);
+    });
+
+    test('a harness error is not taken for a Fault under the sandbox', async () => {
+        const vector = vectors.find(v => v.id === 'control-uncaught-error')!;
+        const misspelt: Vector = {
+            ...vector,
+            id: 'misspelt-probe',
+            steps: vector.steps.map((step, i) => i === 0 ? step : { ...step, request: { ...step.request, probe: 'no-such-probe' } }),
+        };
+        expect(await runVector(misspelt, true)).toEqual([expect.stringMatching(/^step 1: harness error: .*UNCAUGHT.*Unknown probe: no-such-probe/)]);
+        expect(await runVector({ ...misspelt, id: 'control-uncaught-error' }, true))
+            .toEqual([expect.stringMatching(/^step 1: harness error: .*UNCAUGHT.*Unknown probe: no-such-probe/)]);
+    });
+
+    describe.each(vectors.map(v => [v.id, v] as [string, Vector]))('%s under the sandbox', (id, vector) => {
+        test('conforms', async () => {
+            expect(await runVector(vector, true)).toEqual([]);
+        });
     });
 
     describe.each(vectors.map(v => [v.id, v] as [string, Vector]))('%s', (id, vector) => {

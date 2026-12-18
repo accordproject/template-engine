@@ -1,8 +1,9 @@
 # Template logic sandbox
 
 Status: draft. This spec is for [#228](https://github.com/accordproject/template-engine/issues/228).
-The engine does not enforce it yet. Until it does, template logic is deterministic only
-by convention.
+The engine enforces it when the opt-in `sandbox` option is on (see
+[Enforcement on this engine](#enforcement-on-this-engine)). Without it, template logic is
+deterministic only by convention.
 
 Template logic must give the same result, byte for byte, on any engine and on replay.
 This page lists what template logic may not use, and how an engine shows that it
@@ -190,28 +191,68 @@ the 1.0 runtime is not on `main` yet:
 
 ### Running them
 
-`npm test` runs the vectors with the other tests. The engine does not run logic in a
-sandbox yet, so most hostile vectors are listed in `KNOWN_GAPS` in the runner. For
-those, the test passes while the gap remains, and fails once the engine conforms, so
-that the vector can be taken off the list.
+`npm test` runs every vector twice, with the other tests.
 
-The runner counts a thrown error as a Fault only when it is the error the vector
-provokes (`FAULT_CAUSES` in the runner). Without a sandbox, that is only the logic's
+- **With the sandbox**, every vector must conform. A step is a Fault when it ends in a
+  `SandboxFault` for a denial, or for the logic's own error that the vector provokes.
+- **Without the sandbox**, the engine runs logic in the host, so most hostile vectors are
+  listed in `KNOWN_GAPS` in the runner. For those, the test passes while the gap remains,
+  and fails once the engine conforms, so that the vector can be taken off the list.
+
+Without the sandbox, the runner counts a thrown error as a Fault only when it is the
+error the vector provokes (`FAULT_CAUSES` in the runner). That is only the logic's
 own error in `control-uncaught-error`. Any other error, such as a misspelt probe name
 or a compilation or validation error, fails the test as a harness error instead
 of passing for a denial.
 
-A vector whose probed global does not exist on the runtime says nothing about the
-engine, so it is skipped there: `xml-http-request` on Node, which has no
+Without the sandbox, a vector whose probed global does not exist on the runtime says
+nothing about the engine, so it is skipped there: `xml-http-request` on Node, which has no
 `XMLHttpRequest`, and `temporal-now` on runtimes without `Temporal`. Where the runtime
 has `Temporal`, `temporal-now` is a known gap.
+
+## Enforcement on this engine
+
+`TemplateArchiveProcessor` runs TypeScript logic in a sandbox when it is given the
+`sandbox` option:
+
+```ts
+const processor = new TemplateArchiveProcessor(template, undefined, undefined, { sandbox: true });
+await processor.trigger(data, request, state, now); // throws a SandboxFault on a denial
+```
+
+- **Mechanism.** Each `init` and `trigger` runs in a fresh runtime of
+  [QuickJS](https://github.com/justjake/quickjs-emscripten) compiled to WASM, with the
+  denied globals replaced by stand-ins that record the use and throw. The same
+  interpreter runs in Node and in browsers, and the host's own globals are never changed.
+  The comparison with SES compartments that led to this choice is on #228.
+- **Dependency.** `quickjs-emscripten` is an optional peer dependency, loaded only when
+  the option is on, and left out of the browser bundle. A browser build passes
+  `sandbox: { loadQuickJS: () => import('quickjs-emscripten') }` so its own bundler
+  resolves it.
+- **Modules.** The logic module is loaded as a script, with a `require` that gives a
+  stand-in for `dayjs` and refuses every other module. TypeScript compiles a dynamic
+  `import()` to the same `require`, so dynamic `import()` cannot reach the host either.
+  An import the logic never uses is dropped when the module is compiled.
+- **Faults.** A sandboxed step that faults throws a `SandboxFault` with a `kind`:
+  `DENIED` (with the denied names in `denials`), `LIMIT` or `UNCAUGHT`. These follow the
+  proposal in #228, but they are this engine's own until stable Fault kinds land.
+- **Limits.** Each step has a deadline (1 s), a heap limit (32 MiB) and a stack limit
+  (256 KiB), all configurable through `sandbox.limits`. Going past one is a `LIMIT` Fault.
+  The stack limit has to stay below the native stack that the host leaves for WASM, or
+  deep recursion overflows the host before QuickJS can stop it.
+- **Differences from the host.** QuickJS has no `Intl`, so logic that uses it ends in an
+  `UNCAUGHT` Fault, and `toLocaleString` ignores its locale argument
+  (`(1234.5).toLocaleString('fr')` gives `1234.5`). The explicit-pattern formatters
+  proposed in #228 are the way out. Handlers may still be `async`, but an `await` on
+  anything that never resolves is an `UNCAUGHT` Fault.
+- **Formulas** in template text and the LLM executor are not sandboxed.
 
 ## Not covered here
 
 - **Fault shape.** Stable Fault kinds (`UNCAUGHT`, `DENIED`, `INVALID_STATE`, `LIMIT`)
   and the provenance envelope are tracked separately in #228.
-- **Resource limits.** A `LIMIT` Fault is transient and is never recorded, so it
-  does not appear in the vectors.
+- **Resource limits in vectors.** A `LIMIT` Fault is transient and is never recorded,
+  so it does not appear in the vectors. The sandbox's own tests cover it.
 - **Decimals and locale formatting.** `Intl` and `toLocale*` are linted first, and are
   removed from the sandbox only in a major version.
 - **Synchronous handlers.** No vector checks this until the `defineLogic` runtime is
@@ -227,6 +268,7 @@ has `Temporal`, `temporal-now` is a known gap.
 - Should `eval` and the `Function` constructor be denied, or only made unable to reach
   denied globals?
 - Dynamic `import()` cannot be denied by removing a binding. Should the engine reject
-  logic that contains it, or load logic where module resolution always fails?
+  logic that contains it, or load logic where module resolution always fails? This
+  engine's sandbox does the second, through `require`.
 - Should a denial that the logic catches always be a Fault, given that a parent clause
   may catch a child's failure (#228)?

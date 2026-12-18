@@ -36,6 +36,9 @@ export { TemplateArchiveProcessor } from './TemplateArchiveProcessor';
 export type { CompiledUserLogic } from './UserLogic';
 // What TemplateArchiveProcessor.trigger() and init() return
 export type { TriggerResult, InitResult } from './TemplateArchiveProcessor';
+export type { TemplateArchiveProcessorOptions } from './TemplateArchiveProcessor';
+export { SandboxFault, DEFAULT_SANDBOX_LIMITS } from './sandbox/QuickJSSandbox';
+export type { SandboxFaultKind, SandboxLimits, SandboxOptions } from './sandbox/QuickJSSandbox';
 export { TemplateCompilationError } from './TemplateMarkToJavaScriptCompiler';
 export type { CompilerError } from './TemplateMarkToJavaScriptCompiler';
 export * from './utils';
