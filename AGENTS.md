@@ -77,6 +77,9 @@ For reviewers, human or agent:
    design finding, not a nit.
 4. **Don't ask a maintainer to approve** until the approach has been checked against
    those earlier comments.
-5. Check the usual items: tests for edge cases, public API and type changes in
+5. **Check open PRs on the same area.** Several PRs often change the same evaluator or
+   drafter at once (for example #222 overlaps #213, #243 and #250). Name the overlap,
+   and which one the others should build on, before reviewing the details.
+6. Check the usual items: tests for edge cases, public API and type changes in
    `src/index.ts` and `lib/index.d.ts`, licence headers, DCO sign-off, and that the
    PR is one change.
