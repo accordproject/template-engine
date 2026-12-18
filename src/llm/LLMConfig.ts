@@ -57,6 +57,16 @@ export interface BaseProviderConfig {
   maxTokens?: number;
   topP?: number;
   retries?: number;
+  /**
+   * Client-side deadline in milliseconds for an individual SDK completion.
+   * Must be a positive integer no greater than 2147483647.
+   * SDK initialization and executor-level retries are outside this deadline.
+   * Shorter native SDK timeouts may terminate the request earlier.
+   * If omitted, existing provider timeout behavior is preserved, including
+   * Groq's 60000ms default.
+   * Cancellation is best-effort and does not guarantee that remote inference
+   * or billing stops when the local request expires.
+   */
   timeoutMs?: number;
   /**
    * Extra options merged into the underlying provider SDK's client
