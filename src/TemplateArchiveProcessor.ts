@@ -28,6 +28,8 @@ import { hasUserCode } from './TemplateMarkToJavaScriptCompiler';
 import { LLMExecutor } from './llm/LLMExecutor';
 import { LLMExecutorConfig } from './llm/LLMConfig';
 import { SdkLoaders } from './llm/Reasoners';
+import { QuickJSSandbox, SandboxOptions } from './sandbox/QuickJSSandbox';
+import { lintLogic, LogicLintWarning } from './lint/logicLint';
 import {
     isAssignableTo,
     RUNTIME_REQUEST_FQN,
@@ -94,6 +96,20 @@ export function resolveLogicEntryPoint(identifiers: string[]): string {
 }
 
 /**
+ * Options for a {@link TemplateArchiveProcessor}.
+ */
+export type TemplateArchiveProcessorOptions = {
+    /**
+     * Runs the template's TypeScript logic in a sandbox that enforces
+     * docs/sandbox.md (#228): `true` for the defaults, or the sandbox options.
+     * A handler that uses a denied global, runs past a limit or throws ends in
+     * a `SandboxFault`. Off by default. Needs the optional `quickjs-emscripten`
+     * package, which is only loaded when this is on.
+     */
+    sandbox?: boolean | SandboxOptions;
+};
+
+/**
  * A template archive processor: can draft content using the
  * templatemark for the archive and trigger the logic of the archive
  */
@@ -113,16 +129,23 @@ export class TemplateArchiveProcessor {
     /** Lazily-created LLM executor reused across debug/init/trigger calls. */
     private llmExecutor?: LLMExecutor;
 
+    /** The template logic sandbox, when the `sandbox` option is on. */
+    private sandbox?: QuickJSSandbox;
+
     /**
      * Creates a template archive processor
      * @param {Template} template - the template to be used by the processor
      * @param {LLMExecutorConfig} [llmConfig] - optional LLM fallback configuration
      * @param {SdkLoaders} [sdkLoaders] - optional LLM SDK loaders, for bundled environments
+     * @param {TemplateArchiveProcessorOptions} [options] - optional processor options, such as the logic sandbox
      */
-    constructor(template: Template, llmConfig?: LLMExecutorConfig, sdkLoaders?: SdkLoaders) {
+    constructor(template: Template, llmConfig?: LLMExecutorConfig, sdkLoaders?: SdkLoaders, options?: TemplateArchiveProcessorOptions) {
         this.template = template;
         this.llmConfig = llmConfig;
         this.sdkLoaders = sdkLoaders;
+        if (options?.sandbox) {
+            this.sandbox = new QuickJSSandbox(options.sandbox === true ? {} : options.sandbox);
+        }
     }
 
     /**
@@ -191,6 +214,30 @@ export class TemplateArchiveProcessor {
             this.template.getTemplateModel().getFullyQualifiedName(),
             logicScript.getContents(),
         );
+    }
+
+    /**
+     * Checks the template's TypeScript logic for code that can give different
+     * results on different engines or on replay: the globals docs/sandbox.md
+     * denies, `dayjs`, dynamic `import()`, and locale-dependent formatting
+     * (#228). The findings are warnings; they do not stop the template running.
+     * Generated model code is not checked.
+     * @returns {Promise<LogicLintWarning[]>} the findings, by file and position
+     */
+    async lintLogic(): Promise<LogicLintWarning[]> {
+        if (!this.template.hasLogic() || this.template.getLogicManager().getLanguage() !== 'typescript') {
+            return [];
+        }
+        const scripts: Array<Script> = this.template.getLogicManager().getScriptManager().getScriptsForTarget('typescript');
+        const warnings: LogicLintWarning[] = [];
+        for (const script of scripts) {
+            const file = script.getIdentifier();
+            if (!file.endsWith('.ts') || file.endsWith('.d.ts') || /(^|\/)generated\//.test(file)) {
+                continue;
+            }
+            warnings.push(...await lintLogic(script.getContents(), file));
+        }
+        return warnings;
     }
 
     /**
@@ -423,12 +470,16 @@ export class TemplateArchiveProcessor {
         const compiledCode = await this.compileLogic();
         const resolvedTime = currentTime ?? new Date().toISOString();
         const resolvedOffset = utcOffset ?? 0;
+        const logicCode = compiledCode[resolveLogicEntryPoint(Object.keys(compiledCode))].code;
+        if (this.sandbox) {
+            return await this.sandbox.run(logicCode, 'trigger', [data, request, priorState, resolvedTime, resolvedOffset]) as TriggerResult;
+        }
         const evaluator = new JavaScriptEvaluator();
         const evalResponse = await evaluator.evalDangerously({
             templateLogic: true,
             verbose: false,
             functionName: 'trigger',
-            code: compiledCode[resolveLogicEntryPoint(Object.keys(compiledCode))].code,
+            code: logicCode,
             argumentNames: ['data', 'request', 'state'],
             arguments: [data, request, priorState, resolvedTime, resolvedOffset]
         });
@@ -455,6 +506,10 @@ export class TemplateArchiveProcessor {
 
         const resolvedTime = currentTime ?? new Date().toISOString();
         const resolvedOffset = utcOffset ?? 0;
+        if (this.sandbox) {
+            const sandboxed = await this.sandbox.run(logicCode, 'init', [data, resolvedTime, resolvedOffset]) as InitResult | undefined;
+            return sandboxed ?? { state: {} };
+        }
         const evaluator = new JavaScriptEvaluator();
         const evalResponse = await evaluator.evalDangerously({
             templateLogic: true,
