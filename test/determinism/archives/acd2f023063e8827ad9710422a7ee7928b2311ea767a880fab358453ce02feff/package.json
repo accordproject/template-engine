@@ -1,0 +1,10 @@
+{
+  "name": "determinism-probe-module",
+  "version": "0.1.0",
+  "description": "Hostile probe template for the determinism conformance vectors that also reads the clock at module scope",
+  "accordproject": {
+    "runtime": "typescript",
+    "template": "clause",
+    "cicero": "^3.0.0"
+  }
+}
