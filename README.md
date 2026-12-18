@@ -238,6 +238,25 @@ const engine = new TemplateMarkInterpreter(template.getModelManager(), {}, undef
 The result is a `CompiledUserLogic`: a plain object that holds only strings, so it can be sent
 to a worker with `postMessage` and the interpreter created there.
 
+## Deterministic logic (sandbox)
+
+Template logic should give the same result on every engine and on replay, so it may not read the clock, use randomness or do I/O ([docs/sandbox.md](docs/sandbox.md), #228). To enforce that, turn on the opt-in sandbox and install the optional `quickjs-emscripten` package:
+
+```ts
+import { TemplateArchiveProcessor, SandboxFault } from '@accordproject/template-engine';
+
+const processor = new TemplateArchiveProcessor(template, undefined, undefined, { sandbox: true });
+try {
+    await processor.trigger(data, request, state, now);
+} catch (error) {
+    if (error instanceof SandboxFault) {
+        console.log(error.kind, error.denials); // e.g. DENIED [ 'Date' ]
+    }
+}
+```
+
+Logic that uses `Date`, `Math.random`, timers, `fetch` or another denied global then ends in a `SandboxFault`, even if it catches the error. Take the time from the `now` argument of `init` and `trigger` instead of `new Date()`. In a browser build, pass `{ sandbox: { loadQuickJS: () => import('quickjs-emscripten') } }`. Without the option, nothing changes.
+
 ## LLM providers
 
 The optional [LLM executor](docs/llm-executor.md) talks to providers through their official
