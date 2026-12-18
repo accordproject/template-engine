@@ -38,7 +38,7 @@ export function draftDoubleFormat(value:number,format:NumberDraftFormat) : strin
         const res:string=converter.convert(value);
         return res;
     } else {
-        return format.replace(/0(.)0((.)(0+))?/gi, function(_a,sep1,_b,sep2,digits){
+        const formatNumber = (sep1: string, sep2: string, digits: string): string => {
             const len = digits ? digits.length : 0;
             const vs = value.toFixed(len);
             let res = '';
@@ -51,11 +51,27 @@ export function draftDoubleFormat(value:number,format:NumberDraftFormat) : strin
             // be counted as a digit, so -123 would be grouped as -,123.
             const sign = i.startsWith('-') ? '-' : '';
             i = i.substring(sign.length);
-            while (i.length > 3) {
-                res = sep1 + i.substring(i.length - 3) + res;
-                i = i.substring(0, i.length - 3);
+            if (sep1) {
+                while (i.length > 3) {
+                    res = sep1 + i.substring(i.length - 3) + res;
+                    i = i.substring(0, i.length - 3);
+                }
             }
             return sign + i + res;
-        });
+        };
+
+        // Only match a standalone `0` when no compound numeric pattern exists,
+        // so literal `0`s in surrounding text (e.g. `0,0.00 (0 days)`) stay intact.
+        if (/0[^0]0+[^0]0+|0[^0]0+/.test(format)) {
+            return format.replace(/0([^0])(?:0+)([^0])(0+)|0([^0])(0+)/gi, (_a, gSep1, gSep2, gDigits, sSep, sDigits) => {
+                if (gSep1 !== undefined) {
+                    return formatNumber(gSep1, gSep2, gDigits);
+                }
+                return sDigits.length >= 2
+                    ? formatNumber('', sSep, sDigits)
+                    : formatNumber(sSep, '', '');
+            });
+        }
+        return format.replace(/(?<![0-9])0(?![0-9])/gi, () => formatNumber('', '', ''));
     }
 }
