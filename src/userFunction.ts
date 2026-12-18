@@ -17,6 +17,11 @@ import jp from 'jsonpath';
 import { Temporal } from './temporal';
 
 /**
+ * A JavaScript identifier: a parameter name that cannot carry any code of its own.
+ */
+const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u;
+
+/**
  * Creates a function from the compiled code of a formula or condition.
  *
  * The modules exposed to user code (dayjs, jsonpath as `jp`, and `Temporal`) are
@@ -24,12 +29,22 @@ import { Temporal } from './temporal';
  * variable for each template property, and a property can then share a name with one
  * of these modules (a property called `Temporal`, for example): the property shadows
  * the module instead of redeclaring a parameter, which is a SyntaxError.
+ *
+ * The parameter names are written into the generated source of the function, so
+ * each one must be a plain identifier: a name such as `a = sideEffect()` would
+ * otherwise run code of its own when the function is called.
  * @param {string[]} argumentNames - the names of the function's parameters
  * @param {string} code - the body of the function
  * @param {boolean} [strict] - true to evaluate the code in strict mode
  * @returns {Function} the function
+ * @throws {Error} if an argument name is not a JavaScript identifier
  */
 export function createUserFunction(argumentNames: string[], code: string, strict = false): (...args: unknown[]) => unknown {
+    for (const name of argumentNames) {
+        if (typeof name !== 'string' || !IDENTIFIER.test(name)) {
+            throw new Error(`Invalid argument name: ${JSON.stringify(name)}`);
+        }
+    }
     const directive = strict ? '"use strict";\n' : '';
     const body = `return function (${argumentNames.join(', ')}) {\n${directive}${code}\n};`;
     return new Function('dayjs', 'jp', 'Temporal', body)(dayjs, jp, Temporal);
