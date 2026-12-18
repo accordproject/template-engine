@@ -26,8 +26,10 @@ export type FormulaTemporal = Pick<typeof TemporalPolyfill,
 /**
  * The TC39 Temporal API that is exposed to template formulas and conditions as
  * `Temporal`. It is always the pinned @js-temporal/polyfill, never the runtime's
- * built-in implementation, so that a formula gives the same result on every
- * host (built-in implementations still differ in small ways). The object is
+ * built-in implementation, so that every host runs the same Temporal code
+ * (built-in implementations still differ in small ways). Results for a named
+ * time zone still depend on the host's time-zone data, which the polyfill reads
+ * through `Intl.DateTimeFormat`. The object is
  * frozen and lists its classes one by one: spreading the namespace would not
  * work, because a built-in namespace's properties are not enumerable.
  */
