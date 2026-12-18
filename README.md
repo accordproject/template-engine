@@ -221,6 +221,23 @@ Notes on browser limitations:
 The browser bundle is exercised by the Playwright tests in the `e2e/` workspace, which load
 `umd/template-engine.js` into a headless Chromium and run a real `generate()`.
 
+## Formulas that call template logic helpers
+
+`TemplateArchiveProcessor.draft()` lets a formula such as `{{% return calc(penaltyPercentage) %}}`
+call the top-level functions declared in the template's `logic/logic.ts`. To get the same
+behaviour from a `TemplateMarkInterpreter` you create yourself, compile the logic with
+`compileUserLogicForDraft()` and pass the result to the interpreter:
+
+```ts
+const processor = new TemplateArchiveProcessor(template);
+// undefined when the template has no TypeScript logic
+const userLogic = await processor.compileUserLogicForDraft();
+const engine = new TemplateMarkInterpreter(template.getModelManager(), {}, undefined, userLogic);
+```
+
+The result is a `CompiledUserLogic`: a plain object that holds only strings, so it can be sent
+to a worker with `postMessage` and the interpreter created there.
+
 ## LLM providers
 
 The optional [LLM executor](docs/llm-executor.md) talks to providers through their official

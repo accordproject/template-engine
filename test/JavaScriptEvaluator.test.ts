@@ -1,3 +1,4 @@
+import childProcess, { ChildProcess } from 'child_process';
 import dayjs from 'dayjs';
 import { JavaScriptEvaluator } from '../src/JavaScriptEvaluator';
 import os from 'os';
@@ -95,6 +96,18 @@ describe('javascript evaluator', () => {
             expect(err).toEqual(EXCEPTION_RESULT);
         }
     });
+    test.each([
+        ['throw null;', 'null'],
+        ['throw undefined;', 'undefined'],
+        ['throw new Error("my error");', 'Error: my error'],
+    ])('should preserve the caught child error for %s', async (code, message) => {
+        await expect(javaScriptEvaluator.evalChildProcess({
+            code,
+            argumentNames: [],
+            arguments: [],
+        })).rejects.toMatchObject({ code: 1, result: { message } });
+    });
+
     test('should exit after successful code leaves an open handle', async () => {
         const result = await javaScriptEvaluator.evalChildProcess(OPEN_HANDLE, {timeout: 1000});
         delete result.elapsed;
@@ -133,19 +146,20 @@ describe('javascript evaluator', () => {
 });
 
 describe('javascript evaluator in-process error normalization', () => {
-    test('preserves the exact TypeError and its property descriptors', async () => {
-        const cause = new Error('root cause');
-        const originalError = Object.assign(new TypeError('original failure'), { code: 'ERR_ORIGINAL' });
-        Object.defineProperty(originalError, 'cause', { value: cause, writable: true, configurable: true });
-        const descriptors = Object.getOwnPropertyDescriptors(originalError);
-
-        const promise = javaScriptEvaluator.evalDangerously({
+    function throwInProcess(value: unknown) {
+        return javaScriptEvaluator.evalDangerously({
             code: 'throw err;',
             argumentNames: ['err'],
-            arguments: [originalError]
+            arguments: [value]
         });
+    }
 
-        await expect(promise).rejects.toBe(originalError);
+    test('preserves the exact TypeError and its property descriptors', async () => {
+        const cause = new Error('root cause');
+        const originalError = Object.assign(new TypeError('original failure', { cause }), { code: 'ERR_ORIGINAL' });
+        const descriptors = Object.getOwnPropertyDescriptors(originalError);
+
+        await expect(throwInProcess(originalError)).rejects.toBe(originalError);
         expect(Object.getOwnPropertyDescriptors(originalError)).toEqual(descriptors);
         expect(Object.getOwnPropertyDescriptor(originalError, 'cause')?.value).toBe(cause);
     });
@@ -193,59 +207,32 @@ describe('javascript evaluator in-process error normalization', () => {
         expect(((err as any).cause as TypeError).message).toBe('inner root cause');
     });
 
-    test('normalizes primitive string throws into an Error', async () => {
-        const promise = javaScriptEvaluator.evalDangerously({
-            code: 'throw "string failure";',
-            argumentNames: [],
-            arguments: []
-        });
-
-        await expect(promise).rejects.toBeInstanceOf(Error);
-        const err = await promise.catch(e => e);
-        expect(err.message).toBe('string failure');
-        expect(String(err)).toBe('Error: string failure');
-    });
-
-    test('normalizes null, undefined, and number throws into Error instances', async () => {
-        const nullPromise = javaScriptEvaluator.evalDangerously({
-            code: 'throw null;',
-            argumentNames: [],
-            arguments: []
-        });
-        await expect(nullPromise).rejects.toBeInstanceOf(Error);
-        const nullErr = await nullPromise.catch(e => e);
-        expect(nullErr.message).toBe('null');
-
-        const undefinedPromise = javaScriptEvaluator.evalDangerously({
-            code: 'throw undefined;',
-            argumentNames: [],
-            arguments: []
-        });
-        await expect(undefinedPromise).rejects.toBeInstanceOf(Error);
-        const undefErr = await undefinedPromise.catch(e => e);
-        expect(undefErr.message).toBe('undefined');
-
-        const numberPromise = javaScriptEvaluator.evalDangerously({
-            code: 'throw 404;',
-            argumentNames: [],
-            arguments: []
-        });
-        await expect(numberPromise).rejects.toBeInstanceOf(Error);
-        const numErr = await numberPromise.catch(e => e);
-        expect(numErr.message).toBe('404');
+    test.each([
+        ['string failure', 'string failure'],
+        [404, '404'],
+        [false, 'false'],
+        [null, 'null'],
+        [undefined, 'undefined'],
+        [Symbol('failure'), 'Symbol(failure)'],
+        [42n, '42'],
+        [{}, '[object Object]'],
+        [{ message: 404 }, '[object Object]'],
+    ])('normalizes a thrown %p using its string representation', async (value, detail) => {
+        const result = throwInProcess(value);
+        await expect(result).rejects.toBeInstanceOf(Error);
+        const err = await result.catch(error => error);
+        expect(err.message).toBe(`Non-Error value thrown: ${detail}`);
+        expect(Object.getOwnPropertyDescriptor(err, 'cause')?.value).toBe(value);
+        expect(Object.hasOwn(err, 'cause')).toBe(true);
     });
 
     test('normalizes plain object with message property and preserves it as cause', async () => {
         const thrown = { message: 'custom object error', stack: 'original object stack', code: 'ERR_CUSTOM' };
-        const promise = javaScriptEvaluator.evalDangerously({
-            code: 'throw err;',
-            argumentNames: ['err'],
-            arguments: [thrown]
-        });
+        const promise = throwInProcess(thrown);
 
         await expect(promise).rejects.toBeInstanceOf(Error);
         const err = await promise.catch(e => e);
-        expect(err.message).toBe('custom object error');
+        expect(err.message).toBe('Non-Error value thrown: custom object error');
         expect(err.stack).toBe('original object stack');
         expect(err.cause).toBe(thrown);
         expect(Object.getOwnPropertyDescriptor(err, 'cause')).toEqual({
@@ -253,16 +240,28 @@ describe('javascript evaluator in-process error normalization', () => {
         });
     });
 
-    test('safely normalizes hostile objects with throwing getters', async () => {
-        const promise = javaScriptEvaluator.evalDangerously({
-            code: 'throw { get message() { throw new Error("getter bomb"); }, toString() { throw new Error("toString bomb"); } };',
-            argumentNames: [],
-            arguments: []
-        });
+    test.each<[string, object]>([
+        ['message getter', { get message() { throw new Error('message getter failed'); } }],
+        ['string conversion', { toString() { throw new Error('string conversion failed'); } }],
+    ])('describes a thrown object when its %s fails', async (_operation, thrown) => {
+        const promise = throwInProcess(thrown);
 
         await expect(promise).rejects.toBeInstanceOf(Error);
         const err = await promise.catch(e => e);
-        expect(err.message).toBe('[Unserializable value]');
+        expect(err.message).toBe('Non-Error value thrown: a value of type object that could not be converted to a string');
+        expect(err.cause).toBe(thrown);
+    });
+
+    test('keeps the wrapper stack if reading the original stack fails', async () => {
+        const thrown = {
+            message: 'stack unavailable',
+            get stack() { throw new Error('stack getter failed'); }
+        };
+
+        await expect(throwInProcess(thrown)).rejects.toMatchObject({
+            message: 'Non-Error value thrown: stack unavailable',
+            stack: expect.stringContaining('Error: Non-Error value thrown: stack unavailable')
+        });
     });
 
     test('normalizes compilation SyntaxError from new Function', async () => {
@@ -316,5 +315,116 @@ describe('javascript evaluator in-process error normalization', () => {
         await expect(promise).rejects.toBeInstanceOf(TypeError);
         const err = await promise.catch(e => e);
         expect(err.message).toBe('constructor exploded');
+    });
+});
+
+describe('javascript evaluator request deadlines', () => {
+    let evaluator: JavaScriptEvaluator;
+    let workers: ChildProcess[];
+    let fork: jest.SpyInstance;
+
+    beforeEach(() => {
+        jest.useFakeTimers({ now: 0 });
+        evaluator = new JavaScriptEvaluator({ maxWorkers: 1, waitInterval: 10, maxQueueDepth: 3 });
+        workers = [];
+        fork = jest.spyOn(childProcess, 'fork').mockImplementation(() => {
+            const worker = Object.assign(new ChildProcess(), { pid: workers.length + 1, send: jest.fn() });
+            workers.push(worker);
+            return worker;
+        });
+    });
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+        jest.useRealTimers();
+    });
+
+    function complete(index: number) {
+        workers[index].emit('message', SIMPLE_RESULT);
+        workers[index].emit('close', 0);
+    }
+
+    test('deducts time in the queue from the worker timeout', async () => {
+        const first = evaluator.evalChildProcess(SIMPLE, { timeout: 1000 });
+        const second = evaluator.evalChildProcess(SIMPLE, { timeout: 1000 });
+        await jest.advanceTimersByTimeAsync(690);
+        complete(0);
+        await jest.advanceTimersByTimeAsync(10);
+        complete(1);
+        await Promise.all([first, second]);
+
+        expect(fork).toHaveBeenNthCalledWith(2, expect.any(String), { timeout: 300, env: {} });
+    });
+
+    test.each([[1000, 250], [250, 1000]])(
+        'uses the selected request deadline (selected timeout %i, polling timeout %i)',
+        async (selectedTimeout, pollingTimeout) => {
+            const first = evaluator.evalChildProcess(SIMPLE, { timeout: 2000 });
+            const selected = evaluator.evalChildProcess(NOW, { timeout: selectedTimeout });
+            await jest.advanceTimersByTimeAsync(11);
+            const later = evaluator.evalChildProcess(SIMPLE, { timeout: pollingTimeout });
+            // After the selected request polls at 20 ms, the later request polls next at 21 ms.
+            await jest.advanceTimersByTimeAsync(9);
+            complete(0);
+            await jest.advanceTimersByTimeAsync(1);
+            complete(1);
+            await jest.advanceTimersByTimeAsync(9);
+            complete(2);
+            await Promise.all([first, selected, later]);
+
+            expect(workers[1].send).toHaveBeenCalledWith(NOW);
+            expect(fork).toHaveBeenNthCalledWith(2, expect.any(String), {
+                timeout: selectedTimeout - 21, env: {}
+            });
+        }
+    );
+
+    test('does not fork when the deadline expires between queue selection and launch', async () => {
+        const first = evaluator.evalChildProcess(SIMPLE, { timeout: 100 });
+        const result = evaluator.evalChildProcess(SIMPLE, { timeout: 10 }).catch(error => error);
+        complete(0);
+        jest.spyOn(Date.prototype, 'getTime').mockReturnValueOnce(9); // queue selection
+        await jest.advanceTimersByTimeAsync(10); // dispatch
+        workers[1]?.emit('close', null);
+        await first;
+        const outcome = await result;
+
+        expect(fork).toHaveBeenCalledTimes(1);
+        expect(outcome).toEqual({ timeout: true, starvation: true, elapsed: 10 });
+        expect(evaluator.workers).toHaveLength(0);
+    });
+
+    test('does not send work if the deadline expires during fork', async () => {
+        fork.mockImplementationOnce(() => {
+            const worker = Object.assign(new ChildProcess(), { pid: 1, send: jest.fn(), kill: jest.fn() });
+            workers.push(worker);
+            jest.setSystemTime(2);
+            return worker;
+        });
+        const expired = evaluator.evalChildProcess(SIMPLE, { timeout: 1 }).catch(error => error);
+        const waiting = evaluator.evalChildProcess(NOW, { timeout: 100 });
+
+        expect(fork).toHaveBeenNthCalledWith(1, expect.any(String), { timeout: 1, env: {} });
+        expect(fork).toHaveBeenCalledTimes(1);
+        expect(workers[0].send).not.toHaveBeenCalled();
+        expect(workers[0].kill).toHaveBeenCalledTimes(1);
+
+        workers[0].emit('close', 0);
+        expect(await expired).toEqual({ timeout: true, elapsed: 2 });
+        await jest.advanceTimersByTimeAsync(10);
+        expect(workers[1].send).toHaveBeenCalledWith(NOW);
+        complete(1);
+        await expect(waiting).resolves.toMatchObject(SIMPLE_RESULT);
+        expect(evaluator.workers).toHaveLength(0);
+    });
+
+    test('rejects a successful worker close at the request deadline', async () => {
+        const result = evaluator.evalChildProcess(SIMPLE, { timeout: 100 });
+        workers[0].emit('message', SIMPLE_RESULT);
+        await jest.advanceTimersByTimeAsync(100);
+        workers[0].emit('close', 0);
+
+        await expect(result).rejects.toEqual({ timeout: true, elapsed: 100 });
+        expect(evaluator.workers).toHaveLength(0);
     });
 });

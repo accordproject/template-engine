@@ -2,7 +2,12 @@ import { cpSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'fs
 import os from 'os';
 import path from 'path';
 import {Template} from '@accordproject/cicero-core';
-import { TemplateArchiveProcessor, InitResponse, TriggerResponse, resolveLogicEntryPoint } from '../src/TemplateArchiveProcessor';
+import { TemplateArchiveProcessor, InitResult, TriggerResult, resolveLogicEntryPoint } from '../src/TemplateArchiveProcessor';
+// The public entry point: CompiledUserLogic has to be importable from it (#231).
+import { TemplateMarkInterpreter } from '../src';
+import type { CompiledUserLogic } from '../src';
+import { TemplateMarkTransformer } from '@accordproject/markdown-template';
+import { TypeScriptToJavaScriptCompiler } from '../src/TypeScriptToJavaScriptCompiler';
 
 const TEMPLATE_DIR = 'test/archives/latedeliveryandpenalty-typescript';
 
@@ -76,7 +81,7 @@ describe('template archive processor', () => {
             "clauseId": "c88e5ed7-c3e0-4249-a99c-ce9278684ac8",
             "$identifier": "c88e5ed7-c3e0-4249-a99c-ce9278684ac8"
         };
-        const response: InitResponse = await templateArchiveProcessor.init(data);
+        const response: InitResult = await templateArchiveProcessor.init(data);
         const payload = response.state as { count?: number };
         expect(payload.count).toBe(0);
     });
@@ -93,7 +98,7 @@ describe('template archive processor', () => {
         const template = await Template.fromDirectory(tempDir, {offline: true});
         expect(template.getMetadata().getCiceroVersion()).toBe('^2.0.0');
         const templateArchiveProcessor = new TemplateArchiveProcessor(template);
-        const response: InitResponse = await templateArchiveProcessor.init({
+        const response: InitResult = await templateArchiveProcessor.init({
             "$class": "io.clause.latedeliveryandpenalty@0.1.0.TemplateModel",
             "forceMajeure": true,
             "penaltyDuration": {
@@ -140,6 +145,79 @@ describe('template archive processor', () => {
         const result = await templateArchiveProcessor.draft(data, 'markdown', {});
         // calc(10.5) === 10.5 * 2.5 === 26.25
         expect(result).toContain('penalty multiplier of 26.25');
+    });
+
+    describe('compileUserLogicForDraft (#231)', () => {
+        const data = {
+            "$class": "io.clause.latedeliveryandpenalty@0.1.0.TemplateModel",
+            "forceMajeure": true,
+            "penaltyDuration": {
+                "$class": "org.accordproject.time@0.3.0.Duration",
+                "amount": 2,
+                "unit": "days"
+            },
+            "penaltyPercentage": 10.5,
+            "capPercentage": 55,
+            "termination": {
+                "$class": "org.accordproject.time@0.3.0.Duration",
+                "amount": 15,
+                "unit": "days"
+            },
+            "fractionalPart": "days",
+            "clauseId": "c88e5ed7-c3e0-4249-a99c-ce9278684ac8",
+            "$identifier": "c88e5ed7-c3e0-4249-a99c-ce9278684ac8"
+        };
+
+        test('should let a TemplateMarkInterpreter evaluate formulas that call a helper from logic/logic.ts', async () => {
+            const template = await Template.fromDirectory('test/archives/formula-uses-logic-helper', {offline: true});
+            const templateArchiveProcessor = new TemplateArchiveProcessor(template);
+            const userLogic: CompiledUserLogic | undefined = await templateArchiveProcessor.compileUserLogicForDraft();
+            expect(userLogic?.symbols).toContain('calc');
+
+            // The result is plain data, so a consumer can send it to a worker.
+            const received: CompiledUserLogic = JSON.parse(JSON.stringify(userLogic));
+            expect(received).toEqual(userLogic);
+
+            const modelManager = template.getModelManager();
+            const templateKind = template.getMetadata().getTemplateType() !== 0 ? 'clause' : 'contract';
+            const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate(
+                { content: template.getTemplate() }, modelManager, templateKind);
+            const engine = new TemplateMarkInterpreter(modelManager, {}, undefined, received);
+            const ciceroMark = await engine.generate(templateMark, data);
+            // calc(10.5) === 10.5 * 2.5 === 26.25
+            expect(JSON.stringify(ciceroMark.toJSON())).toContain('26.25');
+        });
+
+        test('should reuse the compiled logic cache', async () => {
+            const template = await Template.fromDirectory('test/archives/formula-uses-logic-helper', {offline: true});
+            const templateArchiveProcessor = new TemplateArchiveProcessor(template);
+            const compiledCode = await templateArchiveProcessor.compileLogic(true);
+
+            const compileSpy = jest.spyOn(TypeScriptToJavaScriptCompiler.prototype, 'compile');
+            try {
+                const userLogic = await templateArchiveProcessor.compileUserLogicForDraft();
+                expect(compileSpy).not.toHaveBeenCalled();
+                expect(userLogic?.compiledJs).toBe(compiledCode['logic/logic.ts'].code);
+                expect(userLogic?.symbols).toContain('calc');
+            } finally {
+                compileSpy.mockRestore();
+            }
+        });
+
+        test('should compile the logic when the cache is empty', async () => {
+            const template = await Template.fromDirectory('test/archives/formula-uses-logic-helper', {offline: true});
+            const templateArchiveProcessor = new TemplateArchiveProcessor(template);
+
+            const compileSpy = jest.spyOn(TypeScriptToJavaScriptCompiler.prototype, 'compile');
+            try {
+                const userLogic = await templateArchiveProcessor.compileUserLogicForDraft();
+                expect(compileSpy).toHaveBeenCalledTimes(1);
+                expect(userLogic?.prelude).toContain('function calc(');
+                expect(userLogic?.prelude).not.toMatch(/^\s*(import|export)\b/m);
+            } finally {
+                compileSpy.mockRestore();
+            }
+        });
     });
 
     test('should compile logic', async () => {
@@ -210,7 +288,7 @@ export default class PlainLogic {
         const stateResponse = await templateArchiveProcessor.init(data);
 
         // then we trigger the template
-        const response: TriggerResponse = await templateArchiveProcessor.trigger(data, request, stateResponse.state);
+        const response: TriggerResult = await templateArchiveProcessor.trigger(data, request, stateResponse.state);
 
         // we should have a result
         const resultPayload = response.result as { penalty?: number };
@@ -322,7 +400,7 @@ export default UnicodeLogic;
         const templateArchiveProcessor = new TemplateArchiveProcessor(template);
         // A stateless template (logic inherits the default `init`) yields the empty placeholder `{ state: {} }`.
         // init() must not try to serialize/validate that classless placeholder.
-        jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptInit: () => Promise<InitResponse> },
+        jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptInit: () => Promise<InitResult> },
             'executeTypeScriptInit').mockResolvedValue({ state: {} });
         const response = await templateArchiveProcessor.init(VALID_DATA);
         expect(response.state).toEqual({});
@@ -333,7 +411,7 @@ export default UnicodeLogic;
         const templateArchiveProcessor = new TemplateArchiveProcessor(template);
         // A non-empty classless object is not the stateless placeholder - it must still be
         // validated (and rejected), not silently skipped.
-        jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptInit: () => Promise<InitResponse> },
+        jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptInit: () => Promise<InitResult> },
             'executeTypeScriptInit').mockResolvedValue({ state: { count: 1 } });
         await expect(templateArchiveProcessor.init(VALID_DATA)).rejects.toThrow();
     });
@@ -398,6 +476,13 @@ describe('template archive processor - logic that only defines trigger', () => {
         $identifier: 'test',
         name: 'World'
     };
+    const request = {
+        $class: 'org.example@0.0.1.GreetingRequest',
+        $timestamp: '2026-01-01T00:00:00.000Z',
+        greeting: 'Hello'
+    };
+    const typeMismatch = 'Invalid template data: expected a resource assignable to ' +
+        "'org.example@0.0.1.TemplateModel', got 'org.example@0.0.1.GreetingRequest'.";
 
     let templateArchiveProcessor: TemplateArchiveProcessor;
 
@@ -413,15 +498,64 @@ describe('template archive processor - logic that only defines trigger', () => {
 
     test('trigger works with the state returned by the inherited init', async () => {
         const { state } = await templateArchiveProcessor.init(data);
-        const request = {
-            $class: 'org.example@0.0.1.GreetingRequest',
-            $timestamp: new Date().toISOString(),
-            greeting: 'Hello'
-        };
         const response = await templateArchiveProcessor.trigger(data, request, state);
         expect(response.result).toMatchObject({
             $class: 'org.example@0.0.1.GreetingResponse',
             message: 'Hello World'
         });
+    });
+
+    test('rejects unrelated template data in init before compiling logic', async () => {
+        const processor = new TemplateArchiveProcessor(templateArchiveProcessor.template);
+        const compile = jest.spyOn(processor, 'compileLogic');
+
+        await expect(processor.init(request)).rejects.toThrow(typeMismatch);
+        expect(compile).not.toHaveBeenCalled();
+    });
+
+    test('rejects unrelated template data in trigger after a CTA reload', async () => {
+        const archive = await templateArchiveProcessor.template.toArchive('typescript');
+        const template = await Template.fromArchive(archive, { offline: true });
+        const processor = new TemplateArchiveProcessor(template);
+        const compile = jest.spyOn(processor, 'compileLogic');
+
+        await expect(processor.trigger(request, request)).rejects.toThrow(typeMismatch);
+        expect(compile).not.toHaveBeenCalled();
+    });
+
+    test('rejects unrelated template data before invoking the LLM', async () => {
+        const loader = jest.fn().mockRejectedValue(new Error('Unexpected SDK load'));
+        const processor = new TemplateArchiveProcessor(
+            templateArchiveProcessor.template,
+            { mode: 'force', provider: { provider: 'openai', apiKey: 'unused', model: 'unused', retries: 0 } },
+            { openai: loader }
+        );
+
+        await expect(processor.init(request)).rejects.toThrow(typeMismatch);
+        await expect(processor.trigger(request, request)).rejects.toThrow(typeMismatch);
+        expect(loader).not.toHaveBeenCalled();
+    });
+
+    test('accepts a subclass of the selected template-data model', async () => {
+        const template = await Template.fromDirectory('test/archives/inherited-init', { offline: true });
+        template.getModelManager().addCTOModel(
+            'namespace org.example.extended@0.0.1\n' +
+            'import org.example@0.0.1.TemplateModel\n' +
+            'asset ExtendedTemplateModel extends TemplateModel { o String extra }'
+        );
+        const processor = new TemplateArchiveProcessor(template);
+        const extendedData = { ...data, $class: 'org.example.extended@0.0.1.ExtendedTemplateModel', extra: 'value' };
+
+        const { state } = await processor.init(extendedData);
+        const response = await processor.trigger(extendedData, request, state);
+        expect(response.result).toMatchObject({ message: 'Hello World' });
+    });
+
+    test.each([undefined, null])('passes absent data (%s) through to inherited init', async (absentData) => {
+        await expect(templateArchiveProcessor.init(absentData)).resolves.toEqual({ state: {} });
+    });
+
+    test.each([false, 0, ''])('validates supplied falsy data (%p) as a resource', async (invalidData) => {
+        await expect(templateArchiveProcessor.init(invalidData)).rejects.toThrow('Does not contain a $class type identifier');
     });
 });

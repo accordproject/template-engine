@@ -63,8 +63,9 @@ concept TemplateData {
         test.each([
             ['circular', 'const failure = { message: "circular failure", self: {} }; failure.self = failure; throw failure;'],
             ['BigInt', 'throw { message: "BigInt failure", amount: 1n };'],
-        ])('reports the original message for a %s thrown object', async (kind, code) => {
-            await expect(evaluateFormula(code)).rejects.toThrow(`Caught error {"message":"${kind} failure"`);
+        ])('reports the message and stack for a %s thrown object', async (kind, code) => {
+            await expect(evaluateFormula(code)).rejects.toThrow(
+                `Caught error {"message":"Non-Error value thrown: ${kind} failure","stack":"Error: Non-Error value thrown: ${kind} failure`);
         });
 
         test('preserves the message, stack, expression and arguments of an in-process formula error', async () => {
@@ -78,7 +79,7 @@ concept TemplateData {
 
         test('reports a primitive thrown by an in-process formula', async () => {
             await expect(evaluateFormula('throw "string formula failure";')).rejects.toThrow(
-                'Caught error {"message":"string formula failure"');
+                'Caught error {"message":"Non-Error value thrown: string formula failure"');
         });
 
         test('reports the serialized child-process failure with its message', async () => {
@@ -383,6 +384,113 @@ concept TemplateData {
         });
     });
 
+    // Variables typed by a scalar declaration are drafted as the primitive it extends.
+    describe('scalar declarations', () => {
+        const NS = 'test@1.0.0';
+        const MODEL = `namespace ${NS}
+scalar Name extends String
+scalar Age extends Integer
+scalar Units extends Long
+scalar Rate extends Double
+scalar Signed extends DateTime
+scalar Active extends Boolean
+@template
+concept TemplateData {
+    o String name
+    o Name partner
+    o Age age
+    o Units units
+    o Rate rate
+    o Signed signed
+    o Active active
+    o Name[] partners
+    o Age[] ages
+    o Signed[] dates
+    o Name nickname optional
+}`;
+        const DATA = {
+            $class: `${NS}.TemplateData`,
+            name: 'Bob',
+            partner: 'Ann',
+            age: 42,
+            units: 1234567,
+            rate: 2,
+            signed: '2024-03-05T00:00:00.000Z',
+            active: true,
+            partners: ['Ann', 'Ben'],
+            ages: [1, 2],
+            dates: ['2024-03-05T00:00:00.000Z'],
+            nickname: 'Annie'
+        };
+
+        function createEngine(): { modelManager: ModelManager, engine: TemplateMarkInterpreter } {
+            const modelManager = new ModelManager();
+            modelManager.addCTOModel(MODEL);
+            return { modelManager, engine: new TemplateMarkInterpreter(modelManager, {}) };
+        }
+
+        function collectText(node: any, out: string[] = []): string[] {
+            if (typeof node.text === 'string') out.push(node.text);
+            if (typeof node.value === 'string') out.push(node.value);
+            (node.nodes || []).forEach((child: any) => collectText(child, out));
+            return out;
+        }
+
+        async function render(markup: string): Promise<string> {
+            const { modelManager, engine } = createEngine();
+            const templateMarkDom = new TemplateMarkTransformer().fromMarkdownTemplate({ content: markup }, modelManager, 'contract', { verbose: false });
+            const ciceroMark = await engine.generate(templateMarkDom, DATA, { now: '2023-03-17T00:00:00.000Z', locale: 'en' });
+            return collectText(ciceroMark.toJSON()).join('');
+        }
+
+        test.each([
+            ['a String', '{{partner}}', 'Ann'],
+            ['an Integer', '{{age}}', '42'],
+            ['a Double', '{{rate}}', '2.0'],
+            ['a DateTime', '{{signed}}', '03/05/2024'],
+            ['a Boolean', '{{active}}', 'true'],
+            ['a formatted Long', '{{units as "0,0"}}', '1,234,567'],
+            ['a formatted Double', '{{rate as "0,0.00"}}', '2.00'],
+            ['a formatted DateTime', '{{signed as "MMMM DD, YYYY"}}', 'March 05, 2024'],
+        ])('should draft a scalar extending %s', async (_name, markup, expected) => {
+            expect(await render(markup)).toBe(expected);
+        });
+
+        test.each([
+            ['String', '{{#join partners}}{{/join}}', 'Ann and Ben'],
+            ['Integer', '{{#join ages}}{{/join}}', '1 and 2'],
+            ['DateTime', '{{#join dates}}{{/join}}', '03/05/2024'],
+        ])('should join an array of scalars extending %s', async (_name, markup, expected) => {
+            expect(await render(markup)).toBe(expected);
+        });
+
+        test('should resolve named variables inside an optional scalar from the parent data', async () => {
+            const { engine } = createEngine();
+            const TM = 'org.accordproject.templatemark@0.5.0';
+            const templateMark = {
+                $class: `${CommonMarkModel.NAMESPACE}.Document`,
+                xmlns: 'http://commonmark.org/xml/1.0',
+                nodes: [{
+                    $class: `${TM}.ClauseDefinition`,
+                    name: 'top',
+                    elementType: `${NS}.TemplateData`,
+                    nodes: [{
+                        $class: `${CommonMarkModel.NAMESPACE}.Paragraph`,
+                        nodes: [{
+                            $class: `${TM}.OptionalDefinition`,
+                            name: 'nickname',
+                            elementType: `${NS}.Name`,
+                            whenSome: [{ $class: `${TM}.VariableDefinition`, name: 'name', elementType: 'String' }],
+                            whenNone: []
+                        }]
+                    }]
+                }]
+            };
+            const ciceroMark = await engine.generate(templateMark, DATA, { now: '2023-03-17T00:00:00.000Z' });
+            expect(collectText(ciceroMark.toJSON()).join('')).toBe('Bob');
+        });
+    });
+
     // Optional blocks guarding scalar values (primitives and enums) have no property
     // scope to navigate into: named variables inside them resolve from the parent data
     // context, while {{this}} refers to the optional value itself. The TemplateMark is
@@ -467,5 +575,33 @@ concept TemplateData {
                 optional('age', 'Integer', [text(' '), variable('age', 'Integer'), text(' '), variable('this', 'Integer')])
             ])])).toBe('Alice 25 25');
         });
+    });
+
+    // Regression for https://github.com/accordproject/template-engine/issues/233.
+    // checkTypes() validates the input TemplateMark, so its error must not use the
+    // "Generated invalid agreement" wording that belongs to validateCiceroMark().
+    test('checkTypes reports an invalid input TemplateMark, not an invalid agreement', () => {
+        const NS = 'test@1.0.0';
+        const modelManager = new ModelManager();
+        modelManager.addCTOModel(`namespace ${NS}
+@template
+concept TemplateData {
+    o String name
+}`);
+        const engine = new TemplateMarkInterpreter(modelManager, {});
+        const templateMark = {
+            $class: `${CommonMarkModel.NAMESPACE}.Document`,
+            xmlns: 'http://commonmark.org/xml/1.0',
+            nodes: [{ $class: 'org.accordproject.templatemark@0.5.0.NotARealNode' }]
+        };
+        let err: any;
+        try {
+            engine.checkTypes(templateMark);
+        } catch (e) {
+            err = e;
+        }
+        expect(err).toBeInstanceOf(Error);
+        expect(err.message).toContain('Invalid TemplateMark');
+        expect(err.message).not.toContain('Generated invalid agreement');
     });
 });

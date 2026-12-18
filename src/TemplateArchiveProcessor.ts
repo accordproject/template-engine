@@ -45,15 +45,22 @@ export type Response = object;
 /** An event emitted by the contract logic. */
 export type Event = object;
 
-/** The result of triggering a template: the response, updated state, and events. */
-export type TriggerResponse = {
+/**
+ * The result of triggering a template: the response, updated state, and events.
+ * Not the TriggerResponse that template logic returns, which is typed against
+ * the template's model.
+ */
+export type TriggerResult = {
     result: Response;
     state: State;
     events: Event[];
 }
 
-/** The result of initializing a template: the initial state. */
-export type InitResponse = {
+/**
+ * The result of initializing a template: the initial state. Not the
+ * InitResponse that template logic returns.
+ */
+export type InitResult = {
     state: State;
 }
 
@@ -155,9 +162,14 @@ export class TemplateArchiveProcessor {
      * returns `undefined` when the template has no TypeScript logic or does not ship
      * a `logic/logic.ts` file (other scripts, such as generated model files, are
      * never used in its place). Reuses the compiled logic cache when it is populated.
+     *
+     * {@link draft} calls this itself. Call it directly to run a
+     * {@link TemplateMarkInterpreter} of your own with the same helpers: pass the
+     * result as the interpreter's `userLogic` constructor argument. The result holds
+     * only strings, so it can be sent to a worker with `postMessage`.
      * @returns {Promise<CompiledUserLogic | undefined>} the compiled user logic, if any
      */
-    private async compileUserLogicForDraft(): Promise<CompiledUserLogic | undefined> {
+    async compileUserLogicForDraft(): Promise<CompiledUserLogic | undefined> {
         if (!this.template.hasLogic()) {
             return undefined;
         }
@@ -265,6 +277,21 @@ export class TemplateArchiveProcessor {
             throw new Error(
                 `Invalid ${role}: '${payload.$class}' must be, or extend, the runtime ` +
                 `${role} type (${baseFqn}).`);
+        }
+    }
+
+    /**
+     * Accepts null or undefined data. Rejects resources whose type is neither the
+     * selected template model nor a subtype.
+     */
+    private validateTemplateData(serializer: Serializer, data: any): void {
+        if (data === undefined || data === null) {
+            return;
+        }
+        const actualType = serializer.fromJSON(data).getFullyQualifiedType();
+        const expectedType = this.template.getTemplateModel().getFullyQualifiedName();
+        if (!isAssignableTo(this.template.getModelManager(), actualType, expectedType)) {
+            throw new Error(`Invalid template data: expected a resource assignable to '${expectedType}', got '${actualType}'.`);
         }
     }
 
@@ -390,9 +417,9 @@ export class TemplateArchiveProcessor {
      * trigger()); required for stateful templates, ignored for stateless ones
      * @param {string} [currentTime] - the current time, defaults to now
      * @param {number} [utcOffset] - the UTC offset, defaults to zero
-     * @returns {Promise<TriggerResponse>} the response and any events
+     * @returns {Promise<TriggerResult>} the response and any events
      */
-    private async executeTypeScriptTrigger(data: any, request: any, priorState?: any, currentTime?: string, utcOffset?: number): Promise<TriggerResponse> {
+    private async executeTypeScriptTrigger(data: any, request: any, priorState?: any, currentTime?: string, utcOffset?: number): Promise<TriggerResult> {
         const compiledCode = await this.compileLogic();
         const resolvedTime = currentTime ?? new Date().toISOString();
         const resolvedOffset = utcOffset ?? 0;
@@ -406,7 +433,7 @@ export class TemplateArchiveProcessor {
             arguments: [data, request, priorState, resolvedTime, resolvedOffset]
         });
         if (evalResponse.result) {
-            return evalResponse.result as TriggerResponse;
+            return evalResponse.result as TriggerResult;
         } else {
             throw new Error('Trigger failed with message: ' + evalResponse.message);
         }
@@ -420,9 +447,9 @@ export class TemplateArchiveProcessor {
      * @param {any} data - the data for the template
      * @param {string} [currentTime] - the current time, defaults to now
      * @param {number} [utcOffset] - the UTC offset, defaults to zero
-     * @returns {Promise<InitResponse>} the new state
+     * @returns {Promise<InitResult>} the new state
      */
-    private async executeTypeScriptInit(data: any, currentTime?: string, utcOffset?: number): Promise<InitResponse> {
+    private async executeTypeScriptInit(data: any, currentTime?: string, utcOffset?: number): Promise<InitResult> {
         const compiledCode = await this.compileLogic();
         const logicCode = compiledCode[resolveLogicEntryPoint(Object.keys(compiledCode))].code;
 
@@ -440,7 +467,7 @@ export class TemplateArchiveProcessor {
         if (evalResponse.result) {
             // An inherited (default) init resolves to undefined: return the stateless
             // template's empty placeholder state.
-            const initResponse = await evalResponse.result as InitResponse | undefined;
+            const initResponse = await evalResponse.result as InitResult | undefined;
             return initResponse ?? { state: {} };
         } else {
             throw new Error('Init failed with message: ' + evalResponse.message);
@@ -465,12 +492,12 @@ export class TemplateArchiveProcessor {
      * @param {[string]} currentTime - the current time, defaults to now
      * @param {[number]} utcOffset - the UTC offset, defaults to zero
      * @param {boolean} [enableCompiledLogicCache] - whether to use the compiled logic cache
-     * @returns {Promise<TriggerResponse>} the response and any events
+     * @returns {Promise<TriggerResult>} the response and any events
      * @throws {Error} if the template is stateful and no priorState is supplied, or if an
      * emitted event extends `org.accordproject.runtime.Obligation` and its `contract`
      * back-reference can't be auto-populated (see {@link populateObligationBackReferences})
      */
-    async trigger(data: any, request: any, priorState?: any, currentTime?: string, utcOffset?: number, enableCompiledLogicCache?: boolean): Promise<TriggerResponse> {
+    async trigger(data: any, request: any, priorState?: any, currentTime?: string, utcOffset?: number, enableCompiledLogicCache?: boolean): Promise<TriggerResult> {
         const factory = new Factory(this.template.getModelManager());
         const serializer = new Serializer(factory, this.template.getModelManager(), { validate: true});
 
@@ -488,7 +515,7 @@ export class TemplateArchiveProcessor {
         // validate inputs before execution. A stateless template's init returns an empty
         // placeholder state ({}); skip only that. Any other state - including a non-empty
         // object with no $class - is validated normally (and fails if malformed).
-        if (data) serializer.fromJSON(data);
+        this.validateTemplateData(serializer, data);
         if (request) serializer.fromJSON(request);
         if (priorState && Object.keys(priorState).length > 0) serializer.fromJSON(priorState);
 
@@ -496,7 +523,7 @@ export class TemplateArchiveProcessor {
         this.assertRuntimeHierarchy(request, RUNTIME_REQUEST_FQN, 'request');
         this.assertRuntimeHierarchy(priorState, RUNTIME_STATE_FQN, 'state');
 
-        let triggerResponse: TriggerResponse;
+        let triggerResponse: TriggerResult;
         const forceLLM = this.llmConfig?.mode === 'force';
 
         // Run the template's TypeScript logic unless the caller forces the LLM path.
@@ -536,16 +563,16 @@ export class TemplateArchiveProcessor {
      * @param {[string]} currentTime - the current time, defaults to now
      * @param {[number]} utcOffset - the UTC offset, defaults to zero
      * @param {boolean} [enableCompiledLogicCache] - whether to use the compiled logic cache
-     * @returns {Promise<InitResponse>} the new state
+     * @returns {Promise<InitResult>} the new state
      */
-    async init(data: any, currentTime?: string, utcOffset?: number, enableCompiledLogicCache?: boolean): Promise<InitResponse> {
+    async init(data: any, currentTime?: string, utcOffset?: number, enableCompiledLogicCache?: boolean): Promise<InitResult> {
         const factory = new Factory(this.template.getModelManager());
         const serializer = new Serializer(factory, this.template.getModelManager(), { validate: true});
         
         // validate inputs before execution
-        if (data) serializer.fromJSON(data);
+        this.validateTemplateData(serializer, data);
 
-        let initResponse: InitResponse;
+        let initResponse: InitResult;
         const forceLLM = this.llmConfig?.mode === 'force';
 
         // Run the template's TypeScript logic unless the caller forces the LLM path.
