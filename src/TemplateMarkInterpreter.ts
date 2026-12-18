@@ -21,6 +21,7 @@ import os from 'os';
 
 import { ClassDeclaration, Factory, Introspector, ModelManager, Serializer } from '@accordproject/concerto-core';
 import { getDrafter } from './drafting';
+import { Drafter, DrafterRegistry } from './drafting/DrafterRegistry';
 import { TemplateMarkModel, CommonMarkModel, CiceroMarkModel, ConcertoMetaModel } from '@accordproject/markdown-common';
 import { ModelUtil } from '@accordproject/concerto-core';
 
@@ -190,6 +191,66 @@ function getElementDrafter(introspector: Introspector, elementType: string | und
 }
 
 /**
+ * Wraps a custom drafter so that its failures name the type, and so that only
+ * strings reach the agreement.
+ * @param {Drafter} drafter the custom drafter
+ * @param {string} typeName the type of the value being drafted
+ * @param {string} [locale] the locale to draft in
+ * @returns {Drafter} the wrapped drafter
+ */
+function checkedDrafter(drafter: Drafter, typeName: string, locale?: string): Drafter {
+    return (value, format) => {
+        let text: unknown;
+        try {
+            text = drafter(value, format, locale);
+        }
+        catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            throw Object.assign(new Error(`Custom drafter for '${typeName}' failed: ${message}`), { cause: err });
+        }
+        if (typeof text !== 'string') {
+            // an async drafter is not supported: don't also leave its rejection unhandled
+            if (text instanceof Promise) {
+                text.catch(() => undefined);
+            }
+            const actual = text === null ? 'null' : text instanceof Promise ? 'a Promise' : typeof text;
+            throw new Error(`Custom drafter for '${typeName}' must return a string, but returned ${actual}.`);
+        }
+        return text;
+    };
+}
+
+/**
+ * Finds the drafter for a value: a custom drafter registered for the value's type
+ * (or its closest super type), else the built-in drafter for the element type.
+ * Custom drafters are only given single values: the object for a concept, or the
+ * primitive for a scalar or enum. Arrays, missing values and relationships (which
+ * are reference strings) are drafted as if there were no custom drafter.
+ * @param {Introspector} introspector the introspector used to resolve types
+ * @param {DrafterRegistry} registry the custom drafters
+ * @param {string} [elementType] the fully-qualified element type
+ * @param {*} value the value to be drafted
+ * @param {string} [locale] the locale to draft in
+ * @returns {*} the drafter, or null if there is none
+ */
+function getValueDrafter(introspector: Introspector, registry: DrafterRegistry | undefined, elementType: string | undefined, value: any, locale?: string) {
+    if (registry?.size && elementType && !(ModelUtil as any).isPrimitiveType(elementType) &&
+        value !== null && value !== undefined && !Array.isArray(value)) {
+        const type = introspector.getClassDeclaration(elementType);
+        // a non-object value of a concept type is a relationship
+        if (typeof value === 'object' || type.isEnum() || type.isScalarDeclaration()) {
+            // the value may be a subtype of the declared element type
+            const typeName: string = value.$class ?? elementType;
+            const drafter = registry.find(introspector, typeName);
+            if (drafter) {
+                return checkedDrafter(drafter, typeName, locale);
+            }
+        }
+    }
+    return getElementDrafter(introspector, elementType);
+}
+
+/**
  * Calculates a JSON path to use to retrieve data, based on a TemplatemMark tree.
  * For example, if we hit a VariableDefinition {{city}} that is nested inside a
  * WithDefinition {{#with address}} then the JSON path returned should be '$.address.city'.
@@ -316,9 +377,10 @@ type OptionalBlockResult = Record<string, any[]>;
  * @param {*} templateMark - the TemplateMark JSON document
  * @param {*} data - the template data JSON
  * @param {[GenerationOptions]} options - the generation options
+ * @param {DrafterRegistry} [drafterRegistry] - custom drafters
  * @returns {*} the AgreementMark JSON for optional blocks
  */
-async function generateOptionalBlocks(modelManager: ModelManager, clauseLibrary: object, templateMark: object, data: TemplateData, userLogic: CompiledUserLogic | undefined, options?: GenerationOptions): Promise<OptionalBlockResult> {
+async function generateOptionalBlocks(modelManager: ModelManager, clauseLibrary: object, templateMark: object, data: TemplateData, userLogic: CompiledUserLogic | undefined, options?: GenerationOptions, drafterRegistry?: DrafterRegistry): Promise<OptionalBlockResult> {
     const result: OptionalBlockResult = {};
     const paths = traverse(templateMark).paths();
     for (let n = 0; n < paths.length; n++) {
@@ -351,7 +413,7 @@ async function generateOptionalBlocks(modelManager: ModelManager, clauseLibrary:
                             nodes: context.whenSome
                         };
                         // Process with the optional property value as the new data context
-                        const subResult = await generateAgreement(modelManager, clauseLibrary, whenSomeParagraph, optionalPropertyValue, userLogic, options);
+                        const subResult = await generateAgreement(modelManager, clauseLibrary, whenSomeParagraph, optionalPropertyValue, userLogic, options, drafterRegistry);
                         result[thisPath.join('/')] = subResult.nodes ? subResult.nodes : [];
                     } else {
                         result[thisPath.join('/')] = [];
@@ -375,9 +437,10 @@ async function generateOptionalBlocks(modelManager: ModelManager, clauseLibrary:
  * @param {RegExp} nodeRegExp - the regex used to match against $class of nodes
  * @param {string} childNodeClass - the $class to use for the node that wraps child items
  * @param {[GenerationOptions]} options - the generation options
+ * @param {DrafterRegistry} [drafterRegistry] - custom drafters
  * @returns {*} the AgreementMark JSON for the list block
  */
-async function generateRecursiveBlocks(modelManager: ModelManager, clauseLibrary: object, templateMark: object, data: TemplateData, nodeRegExp: RegExp, childNodeClass: string, userLogic: CompiledUserLogic | undefined, options?: GenerationOptions): Promise<RecursiveBlockResult> {
+async function generateRecursiveBlocks(modelManager: ModelManager, clauseLibrary: object, templateMark: object, data: TemplateData, nodeRegExp: RegExp, childNodeClass: string, userLogic: CompiledUserLogic | undefined, options?: GenerationOptions, drafterRegistry?: DrafterRegistry): Promise<RecursiveBlockResult> {
     const result: RecursiveBlockResult = {};
     const paths = traverse(templateMark).paths();
     for (let n = 0; n < paths.length; n++) {
@@ -425,7 +488,7 @@ async function generateRecursiveBlocks(modelManager: ModelManager, clauseLibrary
                         for (let n = 0; n < arrayData.length; n++) {
                             const arrayItem = arrayData[n];
                             // arrayItem is now the data for the nested generation
-                            const subResult = await generateAgreement(modelManager, clauseLibrary, itemTemplate, arrayItem, userLogic, options);
+                            const subResult = await generateAgreement(modelManager, clauseLibrary, itemTemplate, arrayItem, userLogic, options, drafterRegistry);
                             // Unwrap the processed Item, including a synthetic multi-block
                             // container, so the output never gains an extra Item layer.
                             // Otherwise the processed block itself becomes the sole child of
@@ -454,17 +517,18 @@ async function generateRecursiveBlocks(modelManager: ModelManager, clauseLibrary
  * @param {*} templateMark - the TemplateMark JSON document
  * @param {*} data - the template data JSON
  * @param {[GenerationOptions]} options - the generation options
+ * @param {DrafterRegistry} [drafterRegistry] - custom drafters
  * @returns {*} the AgreementMark JSON
  */
-async function generateAgreement(modelManager: ModelManager, clauseLibrary: object, templateMark: object, data: TemplateData, userLogic: CompiledUserLogic | undefined, options?: GenerationOptions): Promise<any> {
+async function generateAgreement(modelManager: ModelManager, clauseLibrary: object, templateMark: object, data: TemplateData, userLogic: CompiledUserLogic | undefined, options?: GenerationOptions, drafterRegistry?: DrafterRegistry): Promise<any> {
     const introspector = new Introspector(modelManager);
     // evaluate all the user code (async)
     const userCodeResults = await evaluateUserCode(clauseLibrary, templateMark, data, userLogic, options);
     // evaluate all recursive blocks (async)
-    const listBlockResults = await generateRecursiveBlocks(modelManager, clauseLibrary, templateMark, data, LISTBLOCK_DEFINITION_RE, `${CommonMarkModel.NAMESPACE}.Item`, userLogic, options);
-    const foreachBlockResults = await generateRecursiveBlocks(modelManager, clauseLibrary, templateMark, data, FOREACH_DEFINITION_RE, `${CommonMarkModel.NAMESPACE}.Paragraph`, userLogic, options);
+    const listBlockResults = await generateRecursiveBlocks(modelManager, clauseLibrary, templateMark, data, LISTBLOCK_DEFINITION_RE, `${CommonMarkModel.NAMESPACE}.Item`, userLogic, options, drafterRegistry);
+    const foreachBlockResults = await generateRecursiveBlocks(modelManager, clauseLibrary, templateMark, data, FOREACH_DEFINITION_RE, `${CommonMarkModel.NAMESPACE}.Paragraph`, userLogic, options, drafterRegistry);
     // evaluate all optional blocks (async)
-    const optionalBlockResults = await generateOptionalBlocks(modelManager, clauseLibrary, templateMark, data, userLogic, options);
+    const optionalBlockResults = await generateOptionalBlocks(modelManager, clauseLibrary, templateMark, data, userLogic, options, drafterRegistry);
     // traverse the templatemark, creating an output agreementmark tree
     return traverse(templateMark).map(function (context: any) {
         let stopHere = false;
@@ -543,8 +607,9 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                     }
                     else {
                         context.$class = `${CommonMarkModel.NAMESPACE}.Text`;
-                        const drafter = getElementDrafter(introspector, context.elementType);
+                        const locale = context.locale || options?.locale;
                         context.text = joinList(arrayData.map(arrayItem => {
+                            const drafter = getValueDrafter(introspector, drafterRegistry, context.elementType, arrayItem, locale);
                             return drafter ? drafter(arrayItem, context.format) : arrayItem as string;
                         }), context, options);
                         delete context.elementType;
@@ -582,14 +647,14 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                     else {
                         // convert the value to a string, optionally using the formatter
                         const variableValue = variableValues[0];
-                        const drafter = getElementDrafter(introspector, context.elementType);
+                        const drafter = getValueDrafter(introspector, drafterRegistry, context.elementType, variableValue, options?.locale);
                         context.value = drafter ? drafter(variableValue, context.format) : JSON.stringify(variableValue) as string;
                     }
                 }
                 else {
                     // a list of enum values or primitives brings us here
                     const variableValue = data;
-                    const drafter = getElementDrafter(introspector, context.elementType);
+                    const drafter = getValueDrafter(introspector, drafterRegistry, context.elementType, variableValue, options?.locale);
                     context.value = drafter ? drafter(variableValue, context.format) : JSON.stringify(variableValue) as string;
                 }
             }
@@ -717,6 +782,7 @@ export class TemplateMarkInterpreter {
     templateClass: ClassDeclaration;
     clauseLibrary: object;
     userLogic?: CompiledUserLogic;
+    drafterRegistry: DrafterRegistry;
     compilers: Map<string, Promise<TemplateMarkToJavaScriptCompiler>> = new Map();
 
     /**
@@ -726,12 +792,26 @@ export class TemplateMarkInterpreter {
      * @param {string} [templateConceptFqn] the fully qualified name of the template concept
      * @param {CompiledUserLogic} [userLogic] the compiled logic/logic.ts, whose top-level
      * helpers formulas may call; see TemplateArchiveProcessor.compileUserLogicForDraft()
+     * @param {DrafterRegistry} [drafterRegistry] custom drafters; see registerDrafter()
      */
-    constructor(modelManager: ModelManager, clauseLibrary: object, templateConceptFqn?: string, userLogic?: CompiledUserLogic) {
+    constructor(modelManager: ModelManager, clauseLibrary: object, templateConceptFqn?: string, userLogic?: CompiledUserLogic, drafterRegistry: DrafterRegistry = new DrafterRegistry()) {
         this.modelManager = modelManager;
         this.clauseLibrary = clauseLibrary;
         this.templateClass = getTemplateClassDeclaration(this.modelManager, templateConceptFqn);
         this.userLogic = userLogic;
+        this.drafterRegistry = drafterRegistry;
+    }
+
+    /**
+     * Registers a drafter for a concept, scalar, enum or map. It is used in place of any
+     * built-in drafter when a value of that type, or of a subtype without a drafter
+     * of its own, is written into the agreement.
+     * @param {string} typeName the fully-qualified type name, e.g. org.example@1.0.0.Address
+     * @param {Drafter} drafter returns the text for a value
+     * @throws {Error} if the type name is not fully-qualified or the drafter is not a function
+     */
+    registerDrafter(typeName: string, drafter: Drafter): void {
+        this.drafterRegistry.register(typeName, drafter);
     }
 
     /**
@@ -893,7 +973,7 @@ export class TemplateMarkInterpreter {
         const typedTemplateMark = this.checkTypes(templateMark);
         const jsTemplateMark = await this.compileTypeScriptToJavaScript(typedTemplateMark);
         // console.log('Compiled JS: ' + JSON.stringify(jsTemplateMark, null, 2));
-        const ciceroMark = await generateAgreement(this.modelManager, this.clauseLibrary, jsTemplateMark, data, this.userLogic, options);
+        const ciceroMark = await generateAgreement(this.modelManager, this.clauseLibrary, jsTemplateMark, data, this.userLogic, options, this.drafterRegistry);
         // console.log('Generated AgreementMark');
         return this.validateCiceroMark(ciceroMark);
     }

@@ -17,6 +17,7 @@
 import { Template } from '@accordproject/cicero-core';
 import { Factory, Serializer } from '@accordproject/concerto-core';
 import { TemplateMarkInterpreter } from './TemplateMarkInterpreter';
+import { Drafter, DrafterRegistry } from './drafting/DrafterRegistry';
 import { TemplateMarkTransformer } from '@accordproject/markdown-template';
 import { transform } from '@accordproject/markdown-transform';
 import { TypeScriptToJavaScriptCompiler } from './TypeScriptToJavaScriptCompiler';
@@ -113,6 +114,9 @@ export class TemplateArchiveProcessor {
     /** Lazily-created LLM executor reused across debug/init/trigger calls. */
     private llmExecutor?: LLMExecutor;
 
+    /** Custom drafters used by draft(). */
+    private drafterRegistry = new DrafterRegistry();
+
     /**
      * Creates a template archive processor
      * @param {Template} template - the template to be used by the processor
@@ -123,6 +127,17 @@ export class TemplateArchiveProcessor {
         this.template = template;
         this.llmConfig = llmConfig;
         this.sdkLoaders = sdkLoaders;
+    }
+
+    /**
+     * Registers a drafter for a concept, scalar, enum or map, for use by {@link draft}.
+     * See {@link TemplateMarkInterpreter.registerDrafter}.
+     * @param {string} typeName the fully-qualified type name, e.g. org.example@1.0.0.Address
+     * @param {Drafter} drafter returns the text for a value
+     * @throws {Error} if the type name is not fully-qualified or the drafter is not a function
+     */
+    registerDrafter(typeName: string, drafter: Drafter): void {
+        this.drafterRegistry.register(typeName, drafter);
     }
 
     /**
@@ -148,7 +163,7 @@ export class TemplateArchiveProcessor {
         // formulas {{% expr %}} can call helpers declared in user code (issue #147).
         // Skipped when the template has no formulas or conditions to evaluate.
         const userLogic = hasUserCode(templateMarkDom) ? await this.compileUserLogicForDraft() : undefined;
-        const engine = new TemplateMarkInterpreter(modelManager, {}, undefined, userLogic);
+        const engine = new TemplateMarkInterpreter(modelManager, {}, undefined, userLogic, this.drafterRegistry);
         const now = currentTime ? currentTime : new Date().toISOString();
         const ciceroMark = await engine.generate(templateMarkDom, data, { now });
         const result = transform(ciceroMark.toJSON(), 'ciceromark', ['ciceromark_unquoted', format], null, options);

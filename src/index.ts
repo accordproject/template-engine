@@ -34,6 +34,10 @@ export type {
 export { TemplateMarkInterpreter } from './TemplateMarkInterpreter';
 export { TemplateArchiveProcessor } from './TemplateArchiveProcessor';
 export type { CompiledUserLogic } from './UserLogic';
+// Custom text for your own types; see registerDrafter()
+export { DrafterRegistry } from './drafting/DrafterRegistry';
+export type { Drafter } from './drafting/DrafterRegistry';
+export type { DraftFormat } from './drafting/DraftFormat';
 // What TemplateArchiveProcessor.trigger() and init() return
 export type { TriggerResult, InitResult } from './TemplateArchiveProcessor';
 export { TemplateCompilationError } from './TemplateMarkToJavaScriptCompiler';
