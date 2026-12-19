@@ -9,7 +9,7 @@ The whole design is one idea: **give the model only this template's types, as a 
 | File | Responsibility |
 | --- | --- |
 | [ModelManagerSchema.ts](../src/llm/ModelManagerSchema.ts) | Tree-shakes the `ModelManager` to a minimal JSON Schema `definitions` map. |
-| [LLMExecutor.ts](../src/llm/LLMExecutor.ts) | Builds the `init`/`trigger` schemas, prompts the model, validates and post-processes the reply. |
+| [LLMExecutor.ts](../src/llm/LLMExecutor.ts) | Builds the `init`/`trigger` schemas, prompts the model, checks the shape of the reply and post-processes it. |
 | [Reasoners.ts](../src/llm/Reasoners.ts) | Provider clients behind one `complete(messages, schema)` interface. |
 | [LLMConfig.ts](../src/llm/LLMConfig.ts) | Config types — provider union, per-provider effort levels. |
 
@@ -44,7 +44,7 @@ const { result, events, state: next } = await processor.trigger(data, request, s
 | `fallback` | TypeScript logic when `template.hasLogic()`, otherwise the LLM. |
 | `force` | Always the LLM, even when compiled logic exists (used by the test suite for A/B comparison). |
 
-Outputs are validated by Concerto (`Serializer.fromJSON`) and checked against the runtime class hierarchy after execution, whichever path produced them — the LLM gets no free pass.
+Outputs are validated by Concerto (`Serializer.fromJSON`) and checked against the runtime class hierarchy after execution, whichever path produced them — the LLM gets no free pass. `LLMExecutor` on its own only checks the overall shape of a reply, so callers that use it directly are responsible for validating its inputs and outputs.
 
 **Stateless templates** (`isStateful() === false`): `init` returns `{ state: {} }` and `trigger` omits `state` from both the schema and the required keys. **Stateful templates** require `priorState` on `trigger` — `trigger()` throws if it's missing or empty, since there's no implicit empty state for a template with declared state fields.
 
