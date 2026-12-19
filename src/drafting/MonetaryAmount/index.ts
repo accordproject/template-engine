@@ -36,21 +36,23 @@ function monetaryAmountDefaultDrafter(value:MonetaryAmount) {
  * Creates a drafter for monetary amount with a given format
  * @param {object} value the monetary amount
  * @param {string} format the format
+ * @param {string} [locale] the locale used to draft the number as words
  * @returns {string} the text
  */
-function monetaryAmountFormatDrafter(value:MonetaryAmount,format:MonetaryAmountFormat) : string {
-    return draftDoubleFormat(value.doubleValue, replaceCurrencyTokens(format, value.currencyCode));
+function monetaryAmountFormatDrafter(value:MonetaryAmount,format:MonetaryAmountFormat,locale?:string) : string {
+    return draftDoubleFormat(value.doubleValue, replaceCurrencyTokens(format, value.currencyCode), locale);
 }
 
 /**
  * Creates a drafter for a monetary amount
  * @param {object} value the monetary amount
  * @param {string} format the format
+ * @param {string} [locale] the locale used to draft the number as words
  * @returns {string} the text
  */
-export default function monetaryAmountDrafter(value:MonetaryAmount,format?:MonetaryAmountFormat) : string {
+export default function monetaryAmountDrafter(value:MonetaryAmount,format?:MonetaryAmountFormat,locale?:string) : string {
     if (format) {
-        return monetaryAmountFormatDrafter(value,format);
+        return monetaryAmountFormatDrafter(value,format,locale);
     } else {
         return monetaryAmountDefaultDrafter(value);
     }

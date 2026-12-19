@@ -545,7 +545,7 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                         context.$class = `${CommonMarkModel.NAMESPACE}.Text`;
                         const drafter = getElementDrafter(introspector, context.elementType);
                         context.text = joinList(arrayData.map(arrayItem => {
-                            return drafter ? drafter(arrayItem, context.format) : arrayItem as string;
+                            return drafter ? drafter(arrayItem, context.format, context.locale ?? options?.locale) : arrayItem as string;
                         }), context, options);
                         delete context.elementType;
                         delete context.name;
@@ -583,14 +583,14 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                         // convert the value to a string, optionally using the formatter
                         const variableValue = variableValues[0];
                         const drafter = getElementDrafter(introspector, context.elementType);
-                        context.value = drafter ? drafter(variableValue, context.format) : JSON.stringify(variableValue) as string;
+                        context.value = drafter ? drafter(variableValue, context.format, options?.locale) : JSON.stringify(variableValue) as string;
                     }
                 }
                 else {
                     // a list of enum values or primitives brings us here
                     const variableValue = data;
                     const drafter = getElementDrafter(introspector, context.elementType);
-                    context.value = drafter ? drafter(variableValue, context.format) : JSON.stringify(variableValue) as string;
+                    context.value = drafter ? drafter(variableValue, context.format, options?.locale) : JSON.stringify(variableValue) as string;
                 }
             }
 

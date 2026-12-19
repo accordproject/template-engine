@@ -1,0 +1,104 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+import { ModelManager } from '@accordproject/concerto-core';
+import { TemplateMarkTransformer } from '@accordproject/markdown-template';
+import { TemplateMarkInterpreter } from '../src';
+
+const MODEL = `namespace test@1.0.0
+import org.accordproject.money@0.3.0.MonetaryAmount
+
+@template
+concept Data {
+  o Integer count
+  o Long total
+  o Double price
+  o MonetaryAmount fee
+}`;
+
+const MONEY = `namespace org.accordproject.money@0.3.0
+concept MonetaryAmount {
+  o Double doubleValue
+  o String currencyCode
+}`;
+
+const DATA = {
+    $class: 'test@1.0.0.Data',
+    count: 1000000,
+    total: 1000000,
+    price: 1000000,
+    fee: {
+        $class: 'org.accordproject.money@0.3.0.MonetaryAmount',
+        doubleValue: 1000000,
+        currencyCode: 'USD',
+    },
+};
+
+function collectText(node: any): string {
+    if (!node || typeof node !== 'object') {
+        return '';
+    }
+    let text = typeof node.text === 'string' ? node.text : '';
+    if (typeof node.value === 'string') {
+        text += node.value;
+    }
+    if (Array.isArray(node.nodes)) {
+        text += node.nodes.map(collectText).join('');
+    }
+    return text;
+}
+
+async function draft(variable: string, locale?: string): Promise<string> {
+    const modelManager = new ModelManager();
+    modelManager.addCTOModel(MONEY, 'money.cto', true);
+    modelManager.addCTOModel(MODEL, 'model.cto');
+    const template = `{{${variable} as "text"}}\n`;
+    const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate(
+        { content: template },
+        modelManager,
+        'contract',
+        { verbose: false }
+    );
+    const engine = new TemplateMarkInterpreter(modelManager, {});
+    const options = locale ? { locale } : {};
+    const result = await engine.generate(templateMark, DATA, options);
+    return collectText(result).trim();
+}
+
+describe('number words locale', () => {
+    test('defaults to Indian English when no locale is supplied', async () => {
+        expect(await draft('count')).toBe('Ten Lakh');
+        expect(await draft('total')).toBe('Ten Lakh');
+        expect(await draft('price')).toBe('Ten Lakh');
+        expect(await draft('fee')).toBe('Ten Lakh');
+    });
+
+    test('uses the locale of the generation options', async () => {
+        expect(await draft('count', 'en-US')).toBe('One Million');
+        expect(await draft('total', 'en-US')).toBe('One Million');
+        expect(await draft('price', 'en-US')).toBe('One Million');
+        expect(await draft('fee', 'en-US')).toBe('One Million');
+    });
+
+    test('supports other English and non-English locales', async () => {
+        expect(await draft('count', 'en-GB')).toBe('One Million');
+        expect(await draft('count', 'fr-FR')).toBe('Un Million');
+    });
+
+    test('falls back to the language when the exact locale is unsupported', async () => {
+        expect(await draft('count', 'fr-CA')).toBe('Un Million');
+    });
+});
