@@ -22,11 +22,12 @@ import { draftIntegerFormat } from './format';
  * Creates a drafter for an Integer
  * @param {number} value - the integer
  * @param {NumberDraftFormat} format - the format
+ * @param {string} [locale] - the locale used to draft the number as words
  * @returns {string} the text
  */
-export default function integerDrafter(value:number,format?:NumberDraftFormat) : string {
+export default function integerDrafter(value:number,format?:NumberDraftFormat,locale?:string) : string {
     if (format) {
-        return draftIntegerFormat(value,format);
+        return draftIntegerFormat(value,format,locale);
     } else {
         return draftInteger(value);
     }

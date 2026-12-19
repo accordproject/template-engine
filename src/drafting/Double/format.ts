@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import {ToWords} from 'to-words';
 import { NumberDraftFormat } from '../DraftFormat';
+import { getNumberWordsConverter } from '../numberWords';
 /**
  * Creates a drafter for Double
  * @param {number} value - the double
@@ -30,13 +30,12 @@ export function draftDoubleIEEE(value:number) : string {
  * Creates a drafter for a formatted Double
  * @param {number} value - the Double
  * @param {NumberDraftFormat} format - the format
+ * @param {string} [locale] - the locale used to draft the number as words
  * @returns {string} formatted double value as string
  */
-export function draftDoubleFormat(value:number,format:NumberDraftFormat) : string {
+export function draftDoubleFormat(value:number,format:NumberDraftFormat,locale?:string) : string {
     if(format==='text') {
-        const converter:ToWords = new ToWords();
-        const res:string=converter.convert(value);
-        return res;
+        return getNumberWordsConverter(locale).convert(value);
     } else {
         return format.replace(/0(.)0((.)(0+))?/gi, function(_a,sep1,_b,sep2,digits){
             const len = digits ? digits.length : 0;

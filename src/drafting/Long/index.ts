@@ -20,11 +20,12 @@ import { NumberDraftFormat } from '../DraftFormat';
  * Creates a drafter for a long
  * @param {number} value - the Long
  * @param {NumberDraftFormat} format - the format
+ * @param {string} [locale] - the locale used to draft the number as words
  * @returns {string} the text
  */
-export default function longDrafter(value:number,format?:NumberDraftFormat) : string {
+export default function longDrafter(value:number,format?:NumberDraftFormat,locale?:string) : string {
     if (format) {
-        return draftLongFormat(value,format);
+        return draftLongFormat(value,format,locale);
     } else {
         return draftLong(value);
     }

@@ -20,11 +20,12 @@ import { draftDoubleFormat } from './format';
  * Creates a drafter for a double
  * @param {number} value - the Double
  * @param {NumberDraftFormat} format - the format
+ * @param {string} [locale] - the locale used to draft the number as words
  * @returns {string} the text
  */
-export default function doubleDrafter(value:number,format?:NumberDraftFormat) : string {
+export default function doubleDrafter(value:number,format?:NumberDraftFormat,locale?:string) : string {
     if (format) {
-        return draftDoubleFormat(value,format);
+        return draftDoubleFormat(value,format,locale);
     } else {
         return draftDoubleIEEE(value);
     }
