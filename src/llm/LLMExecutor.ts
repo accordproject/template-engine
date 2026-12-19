@@ -398,9 +398,6 @@ function extractJson(text: string): any {
  * Assert that a parsed value has the shape of an {@link InitResult}.
  * @param value - the value to check
  * @throws {Error} if the value is not a valid init response
- * TODO - replace these with Concerto based deserialization:
- * template.getModelManager().getSerializer().fromJSON( json ) 
- * throws error if object is not a valid Concerto instance
  */
 function assertInitShape(value: any): asserts value is InitResult {
   if (!value || typeof value !== 'object' || !value.state || typeof value.state !== 'object') {
@@ -489,6 +486,11 @@ function injectRuntimeMetadata<T extends { state?: any; result?: any; events?: a
  * LLM, deriving the request/response/state/event schemas from the template's own
  * ModelManager. Used as a fallback when a template carries no executable logic,
  * or when LLM execution is explicitly forced.
+ *
+ * Responses are only checked for their overall shape, not against the template's
+ * Concerto model, and inputs are not validated. `TemplateArchiveProcessor`
+ * validates both, for the TypeScript and LLM paths alike; callers that use
+ * `LLMExecutor` directly are responsible for validating them.
  */
 export class LLMExecutor {
   /** The template being executed. */
