@@ -47,6 +47,18 @@ describe('passkey (WebAuthn, ES256) verification', () => {
 });
 
 describe('what the trust layer attests', () => {
+  it('a test passkey signs a digest given as a ContentHash, as a state holds it, or as its hex', () => {
+    const trust = new TrustLayer();
+    const key = new TestPasskey(ada);
+    trust.registerPasskey(ada, key.credential);
+    const other = { ...contentHash(digest), algorithm: { type: 'SHA_512' } };
+    expect(() => key.approve(other)).toThrow(TypeError);
+    const signed = key.approve(contentHash(digest));
+    expect(signed).toEqual(new TestPasskey(ada).approve(digest));
+    expect(signed).toMatchObject({ kind: 'passkey', digest });
+    expect(trust.attest({ actor: ada, signed: [signed] }).assurances).toHaveLength(1);
+  });
+
   it('a verified assertion becomes a PasskeyApproval naming its profile; the host keeps the signature and counts it', () => {
     const trust = new TrustLayer();
     const key = new TestPasskey(ada);

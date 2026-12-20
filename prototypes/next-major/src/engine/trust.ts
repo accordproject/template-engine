@@ -24,7 +24,7 @@
 import { p256 } from '@noble/curves/p256';
 import { sha256 } from '@noble/hashes/sha2';
 import { canonicalJson, sha256Hex, toHex } from './canonical.js';
-import { contentHash } from './content-hash.js';
+import { contentHash, hexOf, type HashInput } from './content-hash.js';
 import { partyKey, partyName } from './party.js';
 import { concatBytes, equalBytes, fromBase64Url, fromUtf8, toBase64Url, utf8 } from '../stdlib/bytes.js';
 import type { IActorPrincipal, IAssurance, IPartyRef, ISystemPrincipal, ITrustProfile } from '../generated/types.js';
@@ -249,8 +249,9 @@ export class TestPasskey {
     this.credential = { credentialId: toBase64Url(sha256(utf8(`credential:${seed}`)).slice(0, 16)), publicKey: toBase64Url(p256.getPublicKey(this.secret, false)), rpId };
   }
 
-  /** Signs an assertion over the digest (challenge = base64url of its bytes). */
-  approve(digest: string, origin = `https://${this.rpId}`): Signed {
+  /** Signs an assertion over the digest, a ContentHash or its hex (challenge = base64url of its bytes). */
+  approve(over: HashInput, origin = `https://${this.rpId}`): Signed {
+    const digest = hexOf(over);
     this.counter++;
     const clientDataJSON = utf8(JSON.stringify({ type: 'webauthn.get', challenge: challengeFor(digest), origin, crossOrigin: false }));
     const count = Uint8Array.of((this.counter >>> 24) & 255, (this.counter >>> 16) & 255, (this.counter >>> 8) & 255, this.counter & 255);
