@@ -57,11 +57,12 @@ export type TriggerResult = {
 }
 
 /**
- * The result of initializing a template: the initial state. Not the
- * InitResponse that template logic returns.
+ * The result of initializing a template: the initial state, and any events the
+ * logic emitted. Not the InitResponse that template logic returns.
  */
 export type InitResult = {
     state: State;
+    events?: Event[];
 }
 
 /** The conventional template logic entry point. */
@@ -309,7 +310,7 @@ export class TemplateArchiveProcessor {
      * resource is enough for it to resolve the relationship from that resource's own
      * `$class`/identifier.
      * @param {Event[]} events - the events returned by the template logic, mutated in place
-     * @param {any} data - the contract/clause data instance passed into trigger()
+     * @param {any} data - the contract/clause data instance passed into init() or trigger()
      * @throws {Error} if an Obligation-derived event is missing `contract` and the template's
      * data model does not extend Contract, so there is nothing valid to auto-populate with
      */
@@ -348,6 +349,25 @@ export class TemplateArchiveProcessor {
                 "'contract' explicitly on the event before returning it."
             );
         });
+    }
+
+    /**
+     * Checks the events returned by the template logic, from init() or trigger():
+     * fills in the `contract` back-reference of obligations, then validates each event
+     * against the model and checks that it is, or extends, the runtime event type.
+     * @param {Serializer} serializer - the serializer used to validate the events
+     * @param {Event[]} [events] - the events returned by the template logic, if any.
+     * Obligations are mutated in place (see {@link populateObligationBackReferences})
+     * @param {any} data - the contract/clause data instance the logic ran against
+     * @throws {Error} if an event is invalid, or is not an event
+     */
+    private checkEvents(serializer: Serializer, events: Event[] | undefined, data: any): void {
+        if (!Array.isArray(events)) {
+            return;
+        }
+        this.populateObligationBackReferences(events, data);
+        events.forEach(e => serializer.fromJSON(e));
+        events.forEach(e => this.assertRuntimeHierarchy(e, BASE_EVENT_FQN, 'event'));
     }
 
     private async assertTemplateLogicSubclass(tsFile?: Script): Promise<void> {
@@ -542,17 +562,11 @@ export class TemplateArchiveProcessor {
         // validate outputs after execution (skip only the empty {} placeholder state)
         if (triggerResponse.state && Object.keys(triggerResponse.state).length > 0) serializer.fromJSON(triggerResponse.state);
         if (triggerResponse.result) serializer.fromJSON(triggerResponse.result);
-        if (triggerResponse.events && Array.isArray(triggerResponse.events)) {
-            this.populateObligationBackReferences(triggerResponse.events, data);
-            triggerResponse.events.forEach(e => serializer.fromJSON(e));
-        }
 
         // enforce the runtime class hierarchy on the outputs
         this.assertRuntimeHierarchy(triggerResponse.state, RUNTIME_STATE_FQN, 'state');
         this.assertRuntimeHierarchy(triggerResponse.result, RUNTIME_RESPONSE_FQN, 'response');
-        if (triggerResponse.events && Array.isArray(triggerResponse.events)) {
-            triggerResponse.events.forEach(e => this.assertRuntimeHierarchy(e, BASE_EVENT_FQN, 'event'));
-        }
+        this.checkEvents(serializer, triggerResponse.events, data);
 
         return triggerResponse;
     }
@@ -563,7 +577,10 @@ export class TemplateArchiveProcessor {
      * @param {[string]} currentTime - the current time, defaults to now
      * @param {[number]} utcOffset - the UTC offset, defaults to zero
      * @param {boolean} [enableCompiledLogicCache] - whether to use the compiled logic cache
-     * @returns {Promise<InitResult>} the new state
+     * @returns {Promise<InitResult>} the new state, and any events the logic emitted
+     * @throws {Error} if the state or an event is invalid, or if the `contract`
+     * back-reference of an emitted obligation can't be auto-populated
+     * (see {@link populateObligationBackReferences})
      */
     async init(data: any, currentTime?: string, utcOffset?: number, enableCompiledLogicCache?: boolean): Promise<InitResult> {
         const factory = new Factory(this.template.getModelManager());
@@ -595,6 +612,7 @@ export class TemplateArchiveProcessor {
         // enforce the runtime class hierarchy on the output state (skipped for the empty
         // state of a stateless template, which has no $class)
         this.assertRuntimeHierarchy(initResponse.state, RUNTIME_STATE_FQN, 'state');
+        this.checkEvents(serializer, initResponse.events, data);
 
         return initResponse;
     }
