@@ -47,6 +47,18 @@ const DATA = {
     },
 };
 
+const SMALL = {
+    $class: 'test@1.0.0.Data',
+    count: 70,
+    total: 95,
+    price: 70,
+    fee: {
+        $class: 'org.accordproject.money@0.3.0.MonetaryAmount',
+        doubleValue: 70,
+        currencyCode: 'USD',
+    },
+};
+
 function collectText(node: any): string {
     if (!node || typeof node !== 'object') {
         return '';
@@ -61,7 +73,7 @@ function collectText(node: any): string {
     return text;
 }
 
-async function draft(variable: string, locale?: string): Promise<string> {
+async function draft(variable: string, locale?: string, data: any = DATA): Promise<string> {
     const modelManager = new ModelManager();
     modelManager.addCTOModel(MONEY, 'money.cto', true);
     modelManager.addCTOModel(MODEL, 'model.cto');
@@ -74,7 +86,7 @@ async function draft(variable: string, locale?: string): Promise<string> {
     );
     const engine = new TemplateMarkInterpreter(modelManager, {});
     const options = locale ? { locale } : {};
-    const result = await engine.generate(templateMark, DATA, options);
+    const result = await engine.generate(templateMark, data, options);
     return collectText(result).trim();
 }
 
@@ -100,5 +112,16 @@ describe('number words locale', () => {
 
     test('falls back to the language when the exact locale is unsupported', async () => {
         expect(await draft('count', 'fr-CA')).toBe('Un Million');
+    });
+
+    test('falls back to the main region of the language, not its first variant', async () => {
+        // fr-BE comes before fr-FR in LOCALES, and 70 and 95 are where the two
+        // spellings differ, so these fail if the fallback takes the first one.
+        expect(await draft('count', 'fr', SMALL)).toBe('Soixante-dix');
+        expect(await draft('count', 'fr-CA', SMALL)).toBe('Soixante-dix');
+        expect(await draft('total', 'fr-CA', SMALL)).toBe('Quatre-Vingt-Quinze');
+        expect(await draft('price', 'fr', SMALL)).toBe('Soixante-dix');
+        // an exact match for a variant still wins over the main region
+        expect(await draft('count', 'fr-BE', SMALL)).toBe('Septante');
     });
 });

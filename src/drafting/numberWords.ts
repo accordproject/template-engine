@@ -24,11 +24,28 @@ const supportedLocales:string[] = Object.keys(LOCALES);
 const converters:Map<string, ToWords> = new Map<string, ToWords>();
 
 /**
+ * Returns the main region of a language, so that a locale to-words does not
+ * support resolves to the language's usual spelling instead of whichever
+ * variant happens to be listed first. For fr that is FR, which keeps fr-CA on
+ * Soixante-dix rather than the Belgian Septante.
+ * @param {string} language a language subtag, e.g. fr
+ * @returns {string|undefined} the region subtag, e.g. FR
+ */
+function mainRegion(language:string) : string|undefined {
+    try {
+        return new Intl.Locale(language).maximize().region;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
  * Picks the to-words locale used to draft a number as words.
  *
  * An exact match wins. A locale that to-words does not support, such as
- * fr-CA, falls back to a supported locale for the same language so that the
- * number is still drafted in that language. Anything else keeps the default.
+ * fr-CA, falls back to the supported locale for the same language in the
+ * language's main region, and to the first supported locale for the language
+ * when there is none. Anything else keeps the default.
  * @param {string} [locale] the generation locale, e.g. en-US
  * @returns {string} a locale code that to-words supports
  */
@@ -40,10 +57,22 @@ export function resolveNumberWordsLocale(locale?:string) : string {
         return locale;
     }
     const language = locale.split(/[-_]/)[0].toLowerCase();
-    const sameLanguage = supportedLocales.find(
+    const sameLanguage = supportedLocales.filter(
         (supported) => supported.split('-')[0].toLowerCase() === language
     );
-    return sameLanguage || DefaultNumberWordsLocale;
+    if (sameLanguage.length === 0) {
+        return DefaultNumberWordsLocale;
+    }
+    const region = mainRegion(language);
+    if (region) {
+        const mainVariant = sameLanguage.find(
+            (supported) => (supported.split('-')[1] || '').toUpperCase() === region
+        );
+        if (mainVariant) {
+            return mainVariant;
+        }
+    }
+    return sameLanguage[0];
 }
 
 /**
