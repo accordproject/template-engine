@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  contentHash, hexOf, instantiate, isCommitted, models, modelsFor, baseModelFiles, partyKey, partyName, sameHash, sameParty, sha256Hex, trigger,
+  ArchiveError, contentHash, hexOf, Library, UNPINNED, instantiate, isCommitted, models, modelsFor, baseModelFiles, partyKey, partyName, sameHash, sameParty, sha256Hex, trigger,
 } from '@accordproject/template-engine';
 import { loadStoredArchive, readVectors } from '../scripts/conformance.js';
 import { loadAgreement } from '../src/engine/agreement.js';
@@ -64,6 +64,32 @@ describe('content hashes', () => {
     const state = structuredClone(made.body.state);
     state.agreementHash.algorithm.type = 'SHA_512';
     expect(trigger(agreement, state, v.steps[1]!.request!, v.steps[1]!.inputs).$class).toMatch(/\.Fault$/);
+  });
+});
+
+describe('pinning a reference in agreement data', () => {
+  const REFERENCE = 'org.accordproject.template@1.0.0.TemplateReference';
+  const stored = async () => loadStoredArchive(readVectors()[0]!.vector.archives[0]!);
+
+  it('pin writes a hash TemplateReference accepts', async () => {
+    const a = await stored();
+    const given = { wording: { $class: REFERENCE, hash: UNPINNED, name: a.name, version: a.version }, others: [{ hash: UNPINNED, name: a.name, version: a.version }] };
+    const { wording, others } = new Library([a]).pin(given);
+    expect([hexOf(wording.hash), hexOf(others[0]!.hash)]).toEqual([a.hash, a.hash]);
+    expect(() => models().validate(wording, REFERENCE)).not.toThrow();
+  });
+
+  it('a pinned reference, and data with none, come back as they were', async () => {
+    const a = await stored();
+    const library = new Library([a]);
+    const pinned = library.pin({ wording: { hash: UNPINNED, name: a.name, version: a.version }, count: 1, none: null });
+    expect(library.pin(pinned)).toEqual(pinned);
+    const bare = { hash: a.hash, name: a.name, version: a.version };
+    expect(library.pin({ bare, list: ['x', 2] })).toEqual({ bare, list: ['x', 2] });
+  });
+
+  it('a name the library does not hold is refused', () => {
+    expect(() => new Library().pin({ hash: UNPINNED, name: 'nobody', version: '1.0.0' })).toThrow(ArchiveError);
   });
 });
 

@@ -31,6 +31,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { canonicalJson, sha256Hex } from './canonical.js';
+import { contentHash } from './content-hash.js';
 import { isLogic, type Logic } from './logic.js';
 
 export const SEMANTICS = '1.0.0-draft';
@@ -293,6 +294,7 @@ export class Library {
   /**
    * Pins every TemplateReference in a value whose hash is "UNPINNED" to the
    * loaded archive with its name and version (the packaging step's stand-in).
+   * The hash it writes is a ContentHash, as the TemplateReference model has it.
    */
   pin<T>(value: T): T {
     const walk = (v: unknown): unknown => {
@@ -300,7 +302,7 @@ export class Library {
       if (!v || typeof v !== 'object') return v;
       const o = v as Record<string, unknown>;
       if (o.hash === UNPINNED && typeof o.name === 'string' && typeof o.version === 'string') {
-        return { ...o, hash: this.named(o.name, o.version).hash };
+        return { ...o, hash: contentHash(this.named(o.name, o.version).hash) };
       }
       return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, walk(x)]));
     };
