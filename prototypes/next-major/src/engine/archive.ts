@@ -315,7 +315,8 @@ export class Library {
  * Loads template directories, pinning each unpinned slot or document
  * reference to the archive with its name and version: an archive is hashed
  * after every archive it names. Each archive's models are then checked
- * (checkModels).
+ * (checkModels), unless it names a hash that is not among them: what that
+ * template supplies is not known until an agreement is made.
  */
 export async function loadLibrary(dirs: readonly string[]): Promise<Library> {
   const sources = new Map<string, { dir: string; src: ReturnType<typeof readArchiveSource> }>(dirs.map((d) => {
@@ -375,7 +376,7 @@ function namedBy(a: Archive, library: Library): Archive[] | undefined {
  * another agreement.
  */
 export function checkModels(a: Archive, named: readonly Archive[]): void {
-  const files = [a, ...named].flatMap((x) => x.files.filter((f) => f.path.endsWith('.cto')).map((f) => ({ path: `${x.name}/${f.path}`, cto: f.text })));
+  const files = [a, ...named].flatMap((x) => x.files.filter((f) => f.path.endsWith('.cto')).map((f) => ({ path: `${x.name}@${x.version}/${f.path}`, cto: f.text })));
   try {
     modelsFor([...baseModelFiles(), ...files]);
   } catch (e) {

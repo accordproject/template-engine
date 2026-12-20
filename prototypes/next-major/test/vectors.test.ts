@@ -7,12 +7,12 @@
  * version of a template reruns its predecessor's vectors, and every field of
  * every old body must still be there with the same value.
  */
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { defineLogic, hexOf, SEMANTICS_VERSION, templateHash, type Archive, type Logic } from '@accordproject/template-engine';
+import { defineLogic, draftWith, hexOf, loadLibrary, SEMANTICS_VERSION, templateHash, TestHost, type Archive, type Logic } from '@accordproject/template-engine';
 import {
-  CONFORMANCE, loadStoredArchive, main, readSuites, readVectors, regressionBreach, replayVector, runSuite, unusedArchives,
+  CONFORMANCE, loadStoredArchive, main, readSuites, readVectors, regressionBreach, replayVector, runSuite, storeArchive, unusedArchives, writeVector,
 } from '../scripts/conformance.js';
 import { repoPath } from '../src/engine/models.js';
 
@@ -82,6 +82,12 @@ describe('conformance vectors', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it('only step 0 is instantiation: a later step with no request is refused', async () => {
+    const v = structuredClone(vectorFile('probe/savepoints-declines-faults-timers'));
+    v.steps[1]!.request = null;
+    expect(await replayVector(v)).toMatchObject({ ok: false, error: 'Step 1 has no request: step 0, and only step 0, is instantiation' });
+  });
+
   it('a step whose body differs by one field fails, and says where', async () => {
     const v = structuredClone(vectorFile('probe/savepoints-declines-faults-timers'));
     (v.steps[1]!.expect.body as { response: { clauseSaid: string } }).response.clauseSaid = 'Something else';
@@ -121,6 +127,58 @@ describe('a store in another folder', () => {
   });
 });
 
+describe('a store whose archives the engine does not have', () => {
+  const root = repoPath('out', 'conformance-foreign');
+  const PD = 'org.conformance.probedocument@1.0.0';
+  /** The probe templates with a line added to their logic, so each has a hash of its own. */
+  const templates = (set: string) => ['probe-clause', 'probe-document'].map((name) => {
+    const dir = join(root, set, name);
+    cpSync(join(CONFORMANCE, 'fixtures', name), dir, { recursive: true });
+    appendFileSync(join(dir, 'logic', 'logic.ts'), `// ${set}\n`);
+    return dir;
+  });
+
+  it('the command line replays, drafts and regresses with that store alone', async () => {
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(root, { recursive: true });
+    symlinkSync(repoPath('src'), join(root, 'src'));
+    const library = await loadLibrary(templates('first'));
+    const [clause, document] = ['conformance-probe-clause', 'conformance-probe-document'].map((n) => library.named(n, '1.0.0')) as [Archive, Archive];
+    const data = { $class: `${PD}.ProbeDocumentData`, title: 'Elsewhere', signedAt: '2027-01-04T09:00:00.000Z' };
+    const clauseData = { $class: 'org.conformance.probeclause@1.0.0.ProbeClauseData', label: 'first' };
+    const { host } = TestHost.make({
+      agreementId: 'elsewhere', primary: 'doc', archives: library.archives(),
+      documents: [{ documentId: 'doc', template: { hash: document.hash }, data, clauses: { probe: { template: { hash: clause.hash }, data: clauseData } } }],
+    }, { start: '2027-01-04T09:00:00.000Z' });
+    host.send({ $class: `${PD}.Ask`, clauseDeclines: false } as never, 'system', { requestId: 'ask-1' });
+    for (const a of library.archives()) {
+      storeArchive(a, join(root, 'archives'));
+      await expect(loadStoredArchive(a.hash)).rejects.toThrow(/No archive/); // not in the engine's own store
+    }
+    writeVector('vectors/elsewhere.json', host.session('elsewhere', 'A session of another repository'), root);
+    const drafted = draftWith(clause, { ...clauseData, utcOffset: '+00:00' } as never);
+    mkdirSync(join(root, 'primitives', 'drafting'), { recursive: true });
+    writeFileSync(join(root, 'primitives', 'drafting', 'archives.json'), JSON.stringify({
+      suite: 'drafting', semantics: SEMANTICS_VERSION, recorded: true,
+      cases: [{ op: 'draftWith', args: [clause.hash, { ...clauseData, utcOffset: '+00:00' }], expect: { text: drafted.text, hash: drafted.hash } }],
+    }));
+
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const said = () => log.mock.calls.flat().join('\n');
+    try {
+      expect(await main([], root), said()).toBe(0);
+      expect(said()).toContain('conformance: 1/1 session vectors (2 steps), 1/1 primitive cases in 1 suites');
+      // Only the clause has a new version, so the document must come from the store.
+      const [nextClause] = templates('second') as [string, string];
+      expect(await main(['regress', nextClause], root), said()).toBe(0);
+      expect(said()).toContain('template regression: 1/1 vectors pass');
+    } finally {
+      log.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('unused archives', () => {
   const root = repoPath('out', 'conformance-unused');
   const usedByVector = vectors[0]!.vector.archives[0]!;
@@ -146,6 +204,8 @@ describe('unused archives', () => {
       expect(unusedArchives(root)).toEqual([unused]);
       expect(await main([], root)).toBe(1);
       expect(log.mock.calls.flat().join('\n')).toContain(`unused archive ${unused}`);
+      rmSync(join(root, 'archives', unused, 'package.json')); // half deleted
+      expect(unusedArchives(root)).toEqual([unused]);
       expect(unusedArchives(join(root, 'vectors'))).toEqual([]); // no archives folder at all
     } finally {
       log.mockRestore();

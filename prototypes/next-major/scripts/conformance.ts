@@ -199,8 +199,9 @@ export async function replayVector(v: SessionVector, options: ReplayOptions = {}
         if (step.request !== null) throw new Error('Step 0 must be instantiation (request null)');
         r = instantiate(agreement, inputs);
       } else {
+        if (step.request === null) throw new Error(`Step ${i} has no request: step 0, and only step 0, is instantiation`);
         if (!state) throw new Error(`Step ${i} has no state: instantiation did not commit`);
-        r = trigger(agreement, state, rehash(step.request!, hashes), inputs);
+        r = trigger(agreement, state, rehash(step.request, hashes), inputs);
       }
       const actual = kindOf(r);
       const s: StepReport = { step: i, expected: step.expect.result, actual, ok: actual === step.expect.result };
@@ -325,7 +326,7 @@ export function unusedArchives(root = CONFORMANCE): string[] {
     ...readVectors(root).flatMap(({ vector }) => vector.archives),
     ...readSuites(root).flatMap(({ suite }) => suite.cases.filter((c) => c.op === 'draftWith').map((c) => c.args[0] as string)),
   ]);
-  return globSync('archives/*/package.json', { cwd: root }).map((p) => basename(dirname(p))).filter((hash) => !used.has(hash)).sort();
+  return globSync('archives/*', { cwd: root }).map((p) => basename(p)).filter((hash) => !used.has(hash)).sort();
 }
 
 // ── Template regression ─────────────────────────────────────────────────
