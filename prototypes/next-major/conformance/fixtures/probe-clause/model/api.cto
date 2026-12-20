@@ -1,0 +1,27 @@
+/*
+ * Conformance fixture: the interface the probe clause implements. Its
+ * Declined subtype and its notification are versioned with it.
+ */
+namespace org.conformance.probe.api@1.0.0
+
+import org.accordproject.runtime@1.0.0.{Request, Response, Declined, Notification, Returns, Declines, Emits}
+
+/** Count one probe; decline afterwards when asked to. */
+@Returns(ProbeCounted)
+@Declines(ProbeDeclined)
+@Emits(ProbeNoted)
+transaction Probe extends Request {
+  o Boolean decline
+}
+
+transaction ProbeCounted extends Response {
+  o Integer count
+}
+
+transaction ProbeDeclined extends Declined {
+  o String reason
+}
+
+event ProbeNoted extends Notification {
+  o Integer count
+}

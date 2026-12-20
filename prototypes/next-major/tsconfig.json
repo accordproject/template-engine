@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noImplicitOverride": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["node"],
+    "paths": {
+      "@accordproject/template-engine": ["./src/engine/index.ts"],
+      "@accordproject/template-engine/factories": ["./src/engine/factories.ts"]
+    }
+  },
+  "include": ["src", "scripts", "test", "samples/*/logic", "vitest.config.ts"]
+}

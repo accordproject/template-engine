@@ -1,0 +1,704 @@
+{
+ "agreement": {
+  "agreementHash": {
+   "algorithm": {
+    "type": "SHA_256"
+   },
+   "encoding": "HEX",
+   "value": "68ce49eb2582f9e44c67b23210f7554c75eda2196ccdebb03923ce02c37af6e0"
+  },
+  "agreementId": "probe-1",
+  "documents": [
+   {
+    "clauses": {
+     "probe": {
+      "data": {
+       "$class": "org.conformance.probeclause@1.0.0.ProbeClauseData",
+       "label": "first"
+      },
+      "template": {
+       "hash": {
+        "algorithm": {
+         "type": "SHA_256"
+        },
+        "encoding": "HEX",
+        "value": "8ce42983a4d4722d35a90745ad4b6beff80c3e270a54051e0752805eeac1747d"
+       }
+      }
+     }
+    },
+    "data": {
+     "$class": "org.conformance.probedocument@1.0.0.ProbeDocumentData",
+     "signedAt": "2027-01-04T09:00:00.000Z",
+     "title": "Probe agreement"
+    },
+    "documentHash": {
+     "algorithm": {
+      "type": "SHA_256"
+     },
+     "encoding": "HEX",
+     "value": "9291d039c65a0a5e117e0be868d59e9fc6c8175b7b5a3d6e718122f566fa8fae"
+    },
+    "documentId": "doc",
+    "template": {
+     "hash": {
+      "algorithm": {
+       "type": "SHA_256"
+      },
+      "encoding": "HEX",
+      "value": "1e3714ae3e4f950b11c5240de3143caf146b656f1a1de56e0af959b8a99ef1ca"
+     }
+    }
+   }
+  ],
+  "primary": "doc"
+ },
+ "archives": [
+  "1e3714ae3e4f950b11c5240de3143caf146b656f1a1de56e0af959b8a99ef1ca",
+  "8ce42983a4d4722d35a90745ad4b6beff80c3e270a54051e0752805eeac1747d"
+ ],
+ "description": "The probe fixture (conformance/fixtures): a clause call that answers is kept; one that declines after writing and notifying is a savepoint (its writes and notification are discarded; the parent commits its own); the root declining after a write commits nothing (Rejection); a throw after a write and a notification is a Fault; a stale instance revision is StaleRevision; a request the root does not handle is RequestNotAccepted; a timer whose firing declines after writing comes back inside a Committed result that consumes the timer and changes nothing else.",
+ "id": "probe/savepoints-declines-faults-timers",
+ "recorded": true,
+ "semantics": "1.0.0-draft",
+ "steps": [
+  {
+   "expect": {
+    "body": {
+     "$class": "org.accordproject.runtime@1.0.0.CommittedBody",
+     "artifacts": [
+      {
+       "$class": "org.accordproject.runtime@1.0.0.Artifact",
+       "hash": {
+        "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+        "algorithm": {
+         "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+         "type": "SHA_256"
+        },
+        "encoding": "HEX",
+        "value": "96b1b7d9adadb9787837f1a8daa6cdfd1d68d67c37ec3a0d3a3105b55f4fece7"
+       },
+       "instance": "doc",
+       "kind": "agreement",
+       "template": {
+        "$class": "org.accordproject.template@1.0.0.TemplateReference",
+        "hash": {
+         "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+         "algorithm": {
+          "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+          "type": "SHA_256"
+         },
+         "encoding": "HEX",
+         "value": "1e3714ae3e4f950b11c5240de3143caf146b656f1a1de56e0af959b8a99ef1ca"
+        },
+        "name": "conformance-probe-document",
+        "version": "1.0.0"
+       },
+       "text": "# Probe agreement\n\nSigned at 2027-01-04T14:30:00.000+05:30.\n\nThe probe clause, first."
+      }
+     ],
+     "effects": [],
+     "notifications": [],
+     "response": {
+      "$class": "org.accordproject.runtime@1.0.0.Instantiated",
+      "$timestamp": "2027-01-04T09:00:00.000Z",
+      "agreement": "probe-1",
+      "agreementHash": {
+       "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+       "algorithm": {
+        "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+        "type": "SHA_256"
+       },
+       "encoding": "HEX",
+       "value": "68ce49eb2582f9e44c67b23210f7554c75eda2196ccdebb03923ce02c37af6e0"
+      }
+     },
+     "revisionFrom": -1,
+     "revisionTo": 0,
+     "state": {
+      "$class": "org.accordproject.runtime@1.0.0.AgreementState",
+      "agreement": "probe-1",
+      "agreementHash": {
+       "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+       "algorithm": {
+        "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+        "type": "SHA_256"
+       },
+       "encoding": "HEX",
+       "value": "68ce49eb2582f9e44c67b23210f7554c75eda2196ccdebb03923ce02c37af6e0"
+      },
+      "businessTime": "2027-01-04T09:00:00.000Z",
+      "pendingEffects": [],
+      "revision": 0,
+      "states": {
+       "doc": {
+        "$class": "org.accordproject.runtime@1.0.0.InstanceState",
+        "revision": 0,
+        "state": {
+         "$class": "org.conformance.probedocument@1.0.0.ProbeDocumentState",
+         "asked": 0,
+         "clauseSaid": [],
+         "ticks": 0
+        },
+        "template": {
+         "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+         "algorithm": {
+          "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+          "type": "SHA_256"
+         },
+         "encoding": "HEX",
+         "value": "1e3714ae3e4f950b11c5240de3143caf146b656f1a1de56e0af959b8a99ef1ca"
+        }
+       },
+       "doc/probe": {
+        "$class": "org.accordproject.runtime@1.0.0.InstanceState",
+        "revision": 0,
+        "state": {
+         "$class": "org.conformance.probeclause@1.0.0.ProbeClauseState",
+         "count": 0
+        },
+        "template": {
+         "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+         "algorithm": {
+          "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+          "type": "SHA_256"
+         },
+         "encoding": "HEX",
+         "value": "8ce42983a4d4722d35a90745ad4b6beff80c3e270a54051e0752805eeac1747d"
+        }
+       }
+      },
+      "timers": []
+     },
+     "timersCancelled": [],
+     "timersSet": []
+    },
+    "result": "Committed"
+   },
+   "inputs": {
+    "now": "2027-01-04T09:00:00.000Z",
+    "principal": {
+     "$class": "org.accordproject.runtime@1.0.0.SystemPrincipal"
+    },
+    "requestId": "instantiate-1"
+   },
+   "request": null
+  },
+  {
+   "expect": {
+    "body": {
+     "$class": "org.accordproject.runtime@1.0.0.CommittedBody",
+     "artifacts": [],
+     "effects": [],
+     "notifications": [
+      {
+       "$class": "org.conformance.probe.api@1.0.0.ProbeNoted",
+       "$timestamp": "2027-01-04T10:00:00.000Z",
+       "count": 1,
+       "id": "probe-1/doc/probe/1/0",
+       "ordinal": 0,
+       "revision": 1
+      },
+      {
+       "$class": "org.conformance.probedocument@1.0.0.AnswerRecorded",
+       "$timestamp": "2027-01-04T10:00:00.000Z",
+       "clauseSaid": "ProbeCounted",
+       "id": "probe-1/doc/1/1",
+       "ordinal": 1,
+       "revision": 1
+      }
+     ],
+     "response": {
+      "$class": "org.conformance.probedocument@1.0.0.Asked",
+      "$timestamp": "2027-01-04T10:00:00.000Z",
+      "clauseSaid": "ProbeCounted"
+     },
+     "revisionFrom": 0,
+     "revisionTo": 1,
+     "state": {
+      "$class": "org.accordproject.runtime@1.0.0.AgreementState",
+      "agreement": "probe-1",
+      "agreementHash": {
+       "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+       "algorithm": {
+        "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+        "type": "SHA_256"
+       },
+       "encoding": "HEX",
+       "value": "68ce49eb2582f9e44c67b23210f7554c75eda2196ccdebb03923ce02c37af6e0"
+      },
+      "businessTime": "2027-01-04T10:00:00.000Z",
+      "pendingEffects": [],
+      "revision": 1,
+      "states": {
+       "doc": {
+        "$class": "org.accordproject.runtime@1.0.0.InstanceState",
+        "revision": 1,
+        "state": {
+         "$class": "org.conformance.probedocument@1.0.0.ProbeDocumentState",
+         "asked": 1,
+         "clauseSaid": [
+          "ProbeCounted"
+         ],
+         "ticks": 0
+        },
+        "template": {
+         "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+         "algorithm": {
+          "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+          "type": "SHA_256"
+         },
+         "encoding": "HEX",
+         "value": "1e3714ae3e4f950b11c5240de3143caf146b656f1a1de56e0af959b8a99ef1ca"
+        }
+       },
+       "doc/probe": {
+        "$class": "org.accordproject.runtime@1.0.0.InstanceState",
+        "revision": 1,
+        "state": {
+         "$class": "org.conformance.probeclause@1.0.0.ProbeClauseState",
+         "count": 1
+        },
+        "template": {
+         "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+         "algorithm": {
+          "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+          "type": "SHA_256"
+         },
+         "encoding": "HEX",
+         "value": "8ce42983a4d4722d35a90745ad4b6beff80c3e270a54051e0752805eeac1747d"
+        }
+       }
+      },
+      "timers": []
+     },
+     "timersCancelled": [],
+     "timersSet": []
+    },
+    "result": "Committed"
+   },
+   "inputs": {
+    "now": "2027-01-04T10:00:00.000Z",
+    "principal": {
+     "$class": "org.accordproject.runtime@1.0.0.SystemPrincipal"
+    },
+    "requestId": "ask-1"
+   },
+   "request": {
+    "$class": "org.conformance.probedocument@1.0.0.Ask",
+    "$timestamp": "2027-01-04T10:00:00.000Z",
+    "clauseDeclines": false
+   }
+  },
+  {
+   "expect": {
+    "body": {
+     "$class": "org.accordproject.runtime@1.0.0.CommittedBody",
+     "artifacts": [],
+     "effects": [],
+     "notifications": [
+      {
+       "$class": "org.conformance.probedocument@1.0.0.AnswerRecorded",
+       "$timestamp": "2027-01-04T10:00:00.000Z",
+       "clauseSaid": "ProbeDeclined",
+       "id": "probe-1/doc/2/0",
+       "ordinal": 0,
+       "revision": 2
+      }
+     ],
+     "response": {
+      "$class": "org.conformance.probedocument@1.0.0.Asked",
+      "$timestamp": "2027-01-04T10:00:00.000Z",
+      "clauseSaid": "ProbeDeclined"
+     },
+     "revisionFrom": 1,
+     "revisionTo": 2,
+     "state": {
+      "$class": "org.accordproject.runtime@1.0.0.AgreementState",
+      "agreement": "probe-1",
+      "agreementHash": {
+       "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+       "algorithm": {
+        "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+        "type": "SHA_256"
+       },
+       "encoding": "HEX",
+       "value": "68ce49eb2582f9e44c67b23210f7554c75eda2196ccdebb03923ce02c37af6e0"
+      },
+      "businessTime": "2027-01-04T10:00:00.000Z",
+      "pendingEffects": [],
+      "revision": 2,
+      "states": {
+       "doc": {
+        "$class": "org.accordproject.runtime@1.0.0.InstanceState",
+        "revision": 2,
+        "state": {
+         "$class": "org.conformance.probedocument@1.0.0.ProbeDocumentState",
+         "asked": 2,
+         "clauseSaid": [
+          "ProbeCounted",
+          "ProbeDeclined"
+         ],
+         "ticks": 0
+        },
+        "template": {
+         "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+         "algorithm": {
+          "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+          "type": "SHA_256"
+         },
+         "encoding": "HEX",
+         "value": "1e3714ae3e4f950b11c5240de3143caf146b656f1a1de56e0af959b8a99ef1ca"
+        }
+       },
+       "doc/probe": {
+        "$class": "org.accordproject.runtime@1.0.0.InstanceState",
+        "revision": 1,
+        "state": {
+         "$class": "org.conformance.probeclause@1.0.0.ProbeClauseState",
+         "count": 1
+        },
+        "template": {
+         "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+         "algorithm": {
+          "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+          "type": "SHA_256"
+         },
+         "encoding": "HEX",
+         "value": "8ce42983a4d4722d35a90745ad4b6beff80c3e270a54051e0752805eeac1747d"
+        }
+       }
+      },
+      "timers": []
+     },
+     "timersCancelled": [],
+     "timersSet": []
+    },
+    "result": "Committed"
+   },
+   "inputs": {
+    "now": "2027-01-04T10:00:00.000Z",
+    "principal": {
+     "$class": "org.accordproject.runtime@1.0.0.SystemPrincipal"
+    },
+    "requestId": "ask-2"
+   },
+   "request": {
+    "$class": "org.conformance.probedocument@1.0.0.Ask",
+    "$timestamp": "2027-01-04T10:00:00.000Z",
+    "clauseDeclines": true
+   }
+  },
+  {
+   "expect": {
+    "body": {
+     "$class": "org.accordproject.runtime@1.0.0.RejectionBody",
+     "declinedBy": "doc",
+     "response": {
+      "$class": "org.conformance.probedocument@1.0.0.DocumentRefused",
+      "$timestamp": "2027-01-04T10:00:00.000Z",
+      "reason": "Refused after writing"
+     }
+    },
+    "result": "Rejection"
+   },
+   "inputs": {
+    "now": "2027-01-04T10:00:00.000Z",
+    "principal": {
+     "$class": "org.accordproject.runtime@1.0.0.SystemPrincipal"
+    },
+    "requestId": "refuse-1"
+   },
+   "request": {
+    "$class": "org.conformance.probedocument@1.0.0.Refuse",
+    "$timestamp": "2027-01-04T10:00:00.000Z"
+   }
+  },
+  {
+   "expect": {
+    "result": "Fault"
+   },
+   "inputs": {
+    "now": "2027-01-04T10:00:00.000Z",
+    "principal": {
+     "$class": "org.accordproject.runtime@1.0.0.SystemPrincipal"
+    },
+    "requestId": "boom-1"
+   },
+   "request": {
+    "$class": "org.conformance.probedocument@1.0.0.Boom",
+    "$timestamp": "2027-01-04T10:00:00.000Z"
+   }
+  },
+  {
+   "expect": {
+    "body": {
+     "$class": "org.accordproject.runtime@1.0.0.RejectionBody",
+     "declinedBy": "doc",
+     "response": {
+      "$class": "org.accordproject.runtime@1.0.0.StaleRevision",
+      "$timestamp": "2027-01-04T10:00:00.000Z",
+      "current": 2,
+      "expected": 0,
+      "instance": "doc"
+     }
+    },
+    "result": "Rejection"
+   },
+   "inputs": {
+    "expect": {
+     "instance": "doc",
+     "revision": 0
+    },
+    "now": "2027-01-04T10:00:00.000Z",
+    "principal": {
+     "$class": "org.accordproject.runtime@1.0.0.SystemPrincipal"
+    },
+    "requestId": "ask-stale"
+   },
+   "request": {
+    "$class": "org.conformance.probedocument@1.0.0.Ask",
+    "$timestamp": "2027-01-04T10:00:00.000Z",
+    "clauseDeclines": false
+   }
+  },
+  {
+   "expect": {
+    "body": {
+     "$class": "org.accordproject.runtime@1.0.0.RejectionBody",
+     "declinedBy": "doc",
+     "response": {
+      "$class": "org.accordproject.runtime@1.0.0.RequestNotAccepted",
+      "$timestamp": "2027-01-04T10:00:00.000Z",
+      "reason": "conformance-probe-document does not handle org.conformance.probe.api@1.0.0.Probe",
+      "requestType": "org.conformance.probe.api@1.0.0.Probe"
+     }
+    },
+    "result": "Rejection"
+   },
+   "inputs": {
+    "now": "2027-01-04T10:00:00.000Z",
+    "principal": {
+     "$class": "org.accordproject.runtime@1.0.0.SystemPrincipal"
+    },
+    "requestId": "probe-at-root"
+   },
+   "request": {
+    "$class": "org.conformance.probe.api@1.0.0.Probe",
+    "$timestamp": "2027-01-04T10:00:00.000Z",
+    "decline": false
+   }
+  },
+  {
+   "expect": {
+    "body": {
+     "$class": "org.accordproject.runtime@1.0.0.CommittedBody",
+     "artifacts": [],
+     "effects": [],
+     "notifications": [],
+     "response": {
+      "$class": "org.conformance.probedocument@1.0.0.Armed",
+      "$timestamp": "2027-01-04T10:00:00.000Z",
+      "at": "2027-01-05T10:00:00.000Z"
+     },
+     "revisionFrom": 2,
+     "revisionTo": 3,
+     "state": {
+      "$class": "org.accordproject.runtime@1.0.0.AgreementState",
+      "agreement": "probe-1",
+      "agreementHash": {
+       "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+       "algorithm": {
+        "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+        "type": "SHA_256"
+       },
+       "encoding": "HEX",
+       "value": "68ce49eb2582f9e44c67b23210f7554c75eda2196ccdebb03923ce02c37af6e0"
+      },
+      "businessTime": "2027-01-04T10:00:00.000Z",
+      "pendingEffects": [],
+      "revision": 3,
+      "states": {
+       "doc": {
+        "$class": "org.accordproject.runtime@1.0.0.InstanceState",
+        "revision": 2,
+        "state": {
+         "$class": "org.conformance.probedocument@1.0.0.ProbeDocumentState",
+         "asked": 2,
+         "clauseSaid": [
+          "ProbeCounted",
+          "ProbeDeclined"
+         ],
+         "ticks": 0
+        },
+        "template": {
+         "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+         "algorithm": {
+          "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+          "type": "SHA_256"
+         },
+         "encoding": "HEX",
+         "value": "1e3714ae3e4f950b11c5240de3143caf146b656f1a1de56e0af959b8a99ef1ca"
+        }
+       },
+       "doc/probe": {
+        "$class": "org.accordproject.runtime@1.0.0.InstanceState",
+        "revision": 1,
+        "state": {
+         "$class": "org.conformance.probeclause@1.0.0.ProbeClauseState",
+         "count": 1
+        },
+        "template": {
+         "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+         "algorithm": {
+          "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+          "type": "SHA_256"
+         },
+         "encoding": "HEX",
+         "value": "8ce42983a4d4722d35a90745ad4b6beff80c3e270a54051e0752805eeac1747d"
+        }
+       }
+      },
+      "timers": [
+       {
+        "$class": "org.accordproject.runtime@1.0.0.ScheduledTimer",
+        "instance": "doc",
+        "timer": {
+         "$class": "org.accordproject.runtime@1.0.0.Timer",
+         "at": "2027-01-05T10:00:00.000Z",
+         "id": "tick",
+         "request": {
+          "$class": "org.conformance.probedocument@1.0.0.Tick",
+          "dueAt": "2027-01-05T10:00:00.000Z",
+          "timerId": "tick"
+         }
+        }
+       }
+      ]
+     },
+     "timersCancelled": [],
+     "timersSet": [
+      {
+       "$class": "org.accordproject.runtime@1.0.0.ScheduledTimer",
+       "instance": "doc",
+       "timer": {
+        "$class": "org.accordproject.runtime@1.0.0.Timer",
+        "at": "2027-01-05T10:00:00.000Z",
+        "id": "tick",
+        "request": {
+         "$class": "org.conformance.probedocument@1.0.0.Tick",
+         "dueAt": "2027-01-05T10:00:00.000Z",
+         "timerId": "tick"
+        }
+       }
+      }
+     ]
+    },
+    "result": "Committed"
+   },
+   "inputs": {
+    "now": "2027-01-04T10:00:00.000Z",
+    "principal": {
+     "$class": "org.accordproject.runtime@1.0.0.SystemPrincipal"
+    },
+    "requestId": "arm-1"
+   },
+   "request": {
+    "$class": "org.conformance.probedocument@1.0.0.Arm",
+    "$timestamp": "2027-01-04T10:00:00.000Z"
+   }
+  },
+  {
+   "expect": {
+    "body": {
+     "$class": "org.accordproject.runtime@1.0.0.CommittedBody",
+     "artifacts": [],
+     "effects": [],
+     "notifications": [],
+     "response": {
+      "$class": "org.conformance.probedocument@1.0.0.DocumentRefused",
+      "$timestamp": "2027-01-05T10:00:00.000Z",
+      "reason": "A tick declines"
+     },
+     "revisionFrom": 3,
+     "revisionTo": 4,
+     "state": {
+      "$class": "org.accordproject.runtime@1.0.0.AgreementState",
+      "agreement": "probe-1",
+      "agreementHash": {
+       "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+       "algorithm": {
+        "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+        "type": "SHA_256"
+       },
+       "encoding": "HEX",
+       "value": "68ce49eb2582f9e44c67b23210f7554c75eda2196ccdebb03923ce02c37af6e0"
+      },
+      "businessTime": "2027-01-05T10:00:00.000Z",
+      "pendingEffects": [],
+      "revision": 4,
+      "states": {
+       "doc": {
+        "$class": "org.accordproject.runtime@1.0.0.InstanceState",
+        "revision": 2,
+        "state": {
+         "$class": "org.conformance.probedocument@1.0.0.ProbeDocumentState",
+         "asked": 2,
+         "clauseSaid": [
+          "ProbeCounted",
+          "ProbeDeclined"
+         ],
+         "ticks": 0
+        },
+        "template": {
+         "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+         "algorithm": {
+          "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+          "type": "SHA_256"
+         },
+         "encoding": "HEX",
+         "value": "1e3714ae3e4f950b11c5240de3143caf146b656f1a1de56e0af959b8a99ef1ca"
+        }
+       },
+       "doc/probe": {
+        "$class": "org.accordproject.runtime@1.0.0.InstanceState",
+        "revision": 1,
+        "state": {
+         "$class": "org.conformance.probeclause@1.0.0.ProbeClauseState",
+         "count": 1
+        },
+        "template": {
+         "$class": "org.accordproject.crypto@1.0.0.ContentHash",
+         "algorithm": {
+          "$class": "org.accordproject.crypto@1.0.0.HashAlgorithm",
+          "type": "SHA_256"
+         },
+         "encoding": "HEX",
+         "value": "8ce42983a4d4722d35a90745ad4b6beff80c3e270a54051e0752805eeac1747d"
+        }
+       }
+      },
+      "timers": []
+     },
+     "timersCancelled": [],
+     "timersSet": []
+    },
+    "result": "Committed"
+   },
+   "inputs": {
+    "instance": "doc",
+    "now": "2027-01-05T10:00:00.000Z",
+    "principal": {
+     "$class": "org.accordproject.runtime@1.0.0.SystemPrincipal"
+    },
+    "requestId": "req-2"
+   },
+   "request": {
+    "$class": "org.conformance.probedocument@1.0.0.Tick",
+    "$timestamp": "2027-01-05T10:00:00.000Z",
+    "dueAt": "2027-01-05T10:00:00.000Z",
+    "timerId": "tick"
+   }
+  }
+ ]
+}

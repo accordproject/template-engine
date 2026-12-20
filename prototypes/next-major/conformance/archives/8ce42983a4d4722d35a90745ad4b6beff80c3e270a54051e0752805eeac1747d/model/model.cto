@@ -1,0 +1,11 @@
+namespace org.conformance.probeclause@1.0.0
+
+import org.accordproject.templatedata@1.0.0.{TemplateData, StateData}
+
+concept ProbeClauseData extends TemplateData {
+  o String label
+}
+
+concept ProbeClauseState extends StateData {
+  o Integer count
+}

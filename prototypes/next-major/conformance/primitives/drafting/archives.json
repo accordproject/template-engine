@@ -1,0 +1,51 @@
+{
+ "suite": "drafting",
+ "semantics": "1.0.0-draft",
+ "recorded": true,
+ "description": "draftWith over archives stored by hash: the text and its hash (SHA-256 over the canonical markdown). Recorded from the engine and reviewed.",
+ "cases": [
+  {
+   "op": "draftWith",
+   "args": [
+    "793fba81a7c92b4ff530577560881c79da77e0fd6fba9d8a402b839d44de574c",
+    {
+     "$class": "poc.accordproject.copyrightlicense.schedule@0.1.0.LicensedWorksScheduleData",
+     "works": [
+      {
+       "$class": "poc.accordproject.copyrightlicense.schedule@0.1.0.LicensedWork",
+       "title": "The Work",
+       "description": "other stuff"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "text": "Schedule of Licensed Works\n\nThis Schedule forms part of the Copyright License Agreement between Licensee and Licensor. The \"Work\" licensed under that Agreement is the following:\n\n- The Work: other stuff",
+    "hash": "69a36f888084020778a2a6957da067a934d174db17a222dbc287aaa653a6d834"
+   },
+   "note": "The schedule of licensed works (samples/copyright-license-agreement-poc/schedule/sample.json)"
+  },
+  {
+   "op": "draftWith",
+   "args": [
+    "793fba81a7c92b4ff530577560881c79da77e0fd6fba9d8a402b839d44de574c",
+    {
+     "$class": "poc.accordproject.copyrightlicense.schedule@0.1.0.LicensedWorksScheduleData",
+     "works": [
+      {
+       "$class": "poc.accordproject.copyrightlicense.schedule@0.1.0.LicensedWork",
+       "title": "The Work",
+       "description": "other stuff"
+      }
+     ],
+     "utcOffset": "+05:30"
+    }
+   ],
+   "expect": {
+    "text": "Schedule of Licensed Works\n\nThis Schedule forms part of the Copyright License Agreement between Licensee and Licensor. The \"Work\" licensed under that Agreement is the following:\n\n- The Work: other stuff",
+    "hash": "69a36f888084020778a2a6957da067a934d174db17a222dbc287aaa653a6d834"
+   },
+   "note": "The same schedule drafted at +05:30"
+  }
+ ]
+}

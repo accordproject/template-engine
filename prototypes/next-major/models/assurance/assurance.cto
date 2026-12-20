@@ -1,0 +1,28 @@
+/*
+ * DRAFT extension package: assurances a host's trust layer attests. The core
+ * engine sees none of it. The org.example name is a placeholder until a
+ * community owns the package.
+ *
+ * Trust profiles:
+ *   org.example.approval.passkey 1.0.0   WebAuthn passkey assertion (ES256) over a digest
+ *   org.example.attestation.jws 1.0.0    compact JWS (ES256) over the RFC 8785 canonical JSON of a statement
+ *
+ * The host verifies the signature and keeps it, with the keys, as evidence.
+ */
+namespace org.example.assurance@1.0.0
+
+import org.accordproject.crypto@1.0.0.{ContentHash}
+import org.accordproject.party@1.0.0.{PartyRef}
+import org.accordproject.runtime@1.0.0.{Assurance}
+
+/** The host verified a passkey approval by `by` over `digest`. */
+concept PasskeyApproval extends Assurance {
+  o PartyRef by
+  o ContentHash digest
+}
+
+/** The host verified `issuer`'s signature over the statement whose digest is `digest`. */
+concept Attestation extends Assurance {
+  o PartyRef issuer
+  o ContentHash digest
+}

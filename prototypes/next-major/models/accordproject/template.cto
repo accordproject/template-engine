@@ -1,0 +1,44 @@
+/*
+ * org.accordproject.template@1.0.0 as accordproject/models#200 proposes it:
+ * the same declarations, with shorter comments.
+ *
+ * The engine makes and reads TemplateReference's hash, name, version and
+ * location. It does not use artifactManifestHash or artifacts.
+ */
+namespace org.accordproject.template@1.0.0
+
+import org.accordproject.crypto@1.0.0.{ContentHash}
+
+/** The role of a named artifact within a template archive. */
+enum TemplateArtifactRole {
+  o LOGIC
+  o MODEL
+  o GRAMMAR
+  o PROSE
+  o DOCUMENTATION
+  o TEST
+  o RESOURCE
+  o CUSTOM
+}
+
+/** A named, hash-addressed artifact contained in a template archive. */
+concept TemplateArtifact {
+  o String name
+  o TemplateArtifactRole role
+  o String customRole optional
+  o String path
+  o String language optional
+  o String runtime optional
+  o Boolean entryPoint default=false
+  o ContentHash contentHash
+}
+
+/** A template by content hash; name, version and location are hints for finding the archive. */
+concept TemplateReference {
+  o ContentHash hash
+  o String name optional
+  o String version optional
+  o String location optional
+  o ContentHash artifactManifestHash optional
+  o TemplateArtifact[] artifacts optional
+}

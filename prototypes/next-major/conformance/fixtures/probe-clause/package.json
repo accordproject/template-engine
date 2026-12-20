@@ -1,0 +1,11 @@
+{
+  "name": "conformance-probe-clause",
+  "version": "1.0.0",
+  "description": "Conformance fixture: a clause that writes state and notifies before it answers, so a vector can show what a savepoint discards. Not a product template.",
+  "accordproject": {
+    "runtime": "typescript",
+    "semantics": "1.0.0-draft",
+    "implements": ["org.conformance.probe.api@1.0.0"],
+    "slots": {}
+  }
+}

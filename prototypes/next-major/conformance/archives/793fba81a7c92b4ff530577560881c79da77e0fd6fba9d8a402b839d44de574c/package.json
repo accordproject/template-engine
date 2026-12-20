@@ -1,0 +1,11 @@
+{
+  "name": "copyright-license-schedule-poc",
+  "version": "0.1.0",
+  "accordproject": {
+    "runtime": "typescript",
+    "semantics": "1.0.0-draft",
+    "implements": [],
+    "slots": {},
+    "reads": {}
+  }
+}

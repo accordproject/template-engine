@@ -4,7 +4,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default defineConfig([
-  globalIgnores(["dist/", "lib/", "umd/", "coverage/", "scripts/", "**/model-gen/**", "**/node_modules/**", "e2e/", "webpack.config.js"]),
+  globalIgnores(["dist/", "lib/", "umd/", "coverage/", "scripts/", "**/model-gen/**", "**/node_modules/**", "e2e/", "prototypes/", "webpack.config.js"]),
   { files: ["**/*.{js,mjs,cjs,ts}"] },
   {
     files: ["**/*.{js,mjs,cjs,ts}"],

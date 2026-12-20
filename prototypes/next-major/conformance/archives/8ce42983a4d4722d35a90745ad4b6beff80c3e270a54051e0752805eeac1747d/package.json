@@ -1,0 +1,13 @@
+{
+  "name": "conformance-probe-clause",
+  "version": "1.0.0",
+  "accordproject": {
+    "runtime": "typescript",
+    "semantics": "1.0.0-draft",
+    "implements": [
+      "org.conformance.probe.api@1.0.0"
+    ],
+    "slots": {},
+    "reads": {}
+  }
+}

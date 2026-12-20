@@ -1,0 +1,23 @@
+{
+ "suite": "canonical-json",
+ "semantics": "1.0.0-draft",
+ "recorded": false,
+ "description": "RFC 8785 canonical JSON, the one form digests, hashes, vectors and lineage use. Written by hand from RFC 8785; number literals are as written, so a runner's JSON parser reads them.",
+ "cases": [
+  {"op": "canonicalJson", "args": [{"numbers": [333333333.33333329, 1E30, 4.50, 2e-3, 0.000000000000000000000000001], "string": "\u20ac$\u000F\u000aA'\u0042\u0022\u005c\\\"\/", "literals": [null, true, false]}], "expect": "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}", "note": "RFC 8785 section 3.2.4, the example"},
+  {"op": "canonicalJson", "args": [{"\u20ac": "Euro Sign", "\r": "Carriage Return", "\ufb33": "Hebrew Letter Dalet With Dagesh", "1": "One", "\ud83d\ude00": "Emoji: Grinning Face", "\u0080": "Control", "\u00f6": "Latin Small Letter O With Diaeresis"}], "expect": "{\"\\r\":\"Carriage Return\",\"1\":\"One\",\"\":\"Control\",\"ö\":\"Latin Small Letter O With Diaeresis\",\"€\":\"Euro Sign\",\"😀\":\"Emoji: Grinning Face\",\"דּ\":\"Hebrew Letter Dalet With Dagesh\"}", "note": "RFC 8785 section 3.2.3: keys sorted by UTF-16 code units (the emoji's surrogates sort before U+FB33)"},
+  {"op": "canonicalJson", "args": [{"9": "nine", "10": "ten", "a": "a"}], "expect": "{\"10\":\"ten\",\"9\":\"nine\",\"a\":\"a\"}", "note": "Integer-like keys sort as strings, not in the numeric order a JavaScript object keeps them in"},
+  {"op": "canonicalJson", "args": [-0], "expect": "0", "note": "number: minus zero"},
+  {"op": "canonicalJson", "args": [1e21], "expect": "1e+21", "note": "number: the exponent threshold"},
+  {"op": "canonicalJson", "args": [1e20], "expect": "100000000000000000000", "note": "number: below it, all digits"},
+  {"op": "canonicalJson", "args": [0.000001], "expect": "0.000001", "note": "number: the small threshold"},
+  {"op": "canonicalJson", "args": [1e-7], "expect": "1e-7", "note": "number: below it, an exponent"},
+  {"op": "canonicalJson", "args": [9007199254740993], "expect": "9007199254740992", "note": "number: beyond 2^53 a number loses precision: amounts are decimal strings (template-engine#228)"},
+  {"op": "canonicalJson", "args": [-1.5e-9], "expect": "-1.5e-9", "note": "number: a negative exponent"},
+  {"op": "canonicalJson", "args": [100], "expect": "100", "note": "number: an integer"},
+  {"op": "canonicalJson", "args": [{"b": [], "a": {}, "c": [{"z": 1, "y": [true]}]}], "expect": "{\"a\":{},\"b\":[],\"c\":[{\"y\":[true],\"z\":1}]}", "note": "empty containers; nested objects sorted too; array order kept"},
+  {"op": "canonicalJson", "args": ["e\u0301"], "expect": "\"é\"", "note": "canonical JSON does not normalise Unicode: e + combining acute stays two code points"},
+  {"op": "canonicalJson", "args": ["\u001f\u007f\u2028"], "expect": "\"\\u001f \"", "note": "control characters below U+0020 are escaped in lowercase hex; U+007F and U+2028 are not escaped"},
+  {"op": "canonicalJson", "args": [{"unscaledValue": "12345678901234567890", "unit": {"code": "GBP", "scheme": "iso4217", "scale": 2}}], "expect": "{\"unit\":{\"code\":\"GBP\",\"scale\":2,\"scheme\":\"iso4217\"},\"unscaledValue\":\"12345678901234567890\"}", "note": "a PreciseAmount: the unscaled value is a string"}
+ ]
+}

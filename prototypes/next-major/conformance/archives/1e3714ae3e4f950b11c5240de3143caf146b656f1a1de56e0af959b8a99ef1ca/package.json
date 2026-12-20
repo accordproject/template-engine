@@ -1,0 +1,16 @@
+{
+  "name": "conformance-probe-document",
+  "version": "1.0.0",
+  "accordproject": {
+    "runtime": "typescript",
+    "semantics": "1.0.0-draft",
+    "utcOffset": "+05:30",
+    "implements": [],
+    "slots": {
+      "probe": {
+        "interface": "org.conformance.probe.api@1.0.0"
+      }
+    },
+    "reads": {}
+  }
+}

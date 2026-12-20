@@ -1,0 +1,129 @@
+{
+  "agreementHash": {
+    "algorithm": {
+      "type": "SHA_256"
+    },
+    "encoding": "HEX",
+    "value": "d1e3f094a9cc05987725a1660dddee5a327dad0468bdea132b9dea12bd769cfd"
+  },
+  "agreementId": "copyright-licence",
+  "documents": [
+    {
+      "clauses": {
+        "late-payment": {
+          "data": {
+            "$class": "poc.accordproject.latepayment@0.1.0.LatePaymentData",
+            "lateFee": {
+              "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+              "unit": {
+                "$class": "org.accordproject.money@1.0.0.Unit",
+                "code": "USD",
+                "scale": 2,
+                "scheme": "iso4217"
+              },
+              "unscaledValue": "2500"
+            },
+            "reminderIntervalDays": 7,
+            "reminderLimit": 3
+          },
+          "template": {
+            "hash": {
+              "algorithm": {
+                "type": "SHA_256"
+              },
+              "encoding": "HEX",
+              "value": "8f5965d4c8f2e2ac522c76837aada5583da0e791b4559c54506a9bbe50a40fed"
+            }
+          }
+        }
+      },
+      "data": {
+        "$class": "poc.accordproject.copyrightlicense@0.2.0.CopyrightLicenseData",
+        "effectiveDate": "2018-01-01T01:00:00.000+01:00",
+        "licensee": {
+          "$class": "org.accordproject.party@1.0.0.PartyRef",
+          "id": "me",
+          "label": "Me",
+          "scheme": "party"
+        },
+        "licensor": {
+          "$class": "org.accordproject.party@1.0.0.PartyRef",
+          "id": "myself",
+          "label": "Myself",
+          "scheme": "party"
+        },
+        "paymentTerms": {
+          "$class": "poc.accordproject.copyrightlicense@0.2.0.PaymentTerms",
+          "amount": {
+            "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+            "unit": {
+              "$class": "org.accordproject.money@1.0.0.Unit",
+              "code": "USD",
+              "scale": 2,
+              "scheme": "iso4217"
+            },
+            "unscaledValue": "10000"
+          },
+          "amountText": "one hundred US Dollars",
+          "dueDate": "2018-01-31T17:00:00.000+01:00",
+          "paymentProcedure": "electronic transfer",
+          "royaltyBasisPoints": 1000
+        },
+        "purposeDescription": "stuff",
+        "salesAccountId": "sales-account-001",
+        "territory": "United States",
+        "utcOffset": "+01:00"
+      },
+      "documentHash": {
+        "algorithm": {
+          "type": "SHA_256"
+        },
+        "encoding": "HEX",
+        "value": "ec35a925797101befe049571b45b900516200c801dec430a5b1baace43c1c5b2"
+      },
+      "documentId": "licence",
+      "references": {
+        "schedule": "schedule"
+      },
+      "template": {
+        "hash": {
+          "algorithm": {
+            "type": "SHA_256"
+          },
+          "encoding": "HEX",
+          "value": "ea90524f7c921561f71e39cf6793c0139c64ed8ac4075304eacdcd2f03faf55a"
+        }
+      }
+    },
+    {
+      "data": {
+        "$class": "poc.accordproject.copyrightlicense.schedule@0.1.0.LicensedWorksScheduleData",
+        "works": [
+          {
+            "$class": "poc.accordproject.copyrightlicense.schedule@0.1.0.LicensedWork",
+            "description": "other stuff",
+            "title": "The Work"
+          }
+        ]
+      },
+      "documentHash": {
+        "algorithm": {
+          "type": "SHA_256"
+        },
+        "encoding": "HEX",
+        "value": "c4c744208878a6038075aec155618d0806cc0d1b3b135c767c7edfa6fdfcff21"
+      },
+      "documentId": "schedule",
+      "template": {
+        "hash": {
+          "algorithm": {
+            "type": "SHA_256"
+          },
+          "encoding": "HEX",
+          "value": "793fba81a7c92b4ff530577560881c79da77e0fd6fba9d8a402b839d44de574c"
+        }
+      }
+    }
+  ],
+  "primary": "licence"
+}

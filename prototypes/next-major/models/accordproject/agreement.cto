@@ -1,0 +1,84 @@
+/*
+ * DRAFT for the next major release of the Accord Project stack (contract
+ * 1.0 draft). Not published: this namespace may still change until the
+ * contract freezes.
+ *
+ * An agreement is a container of documents, as in models#200: Agreement →
+ * AgreementDocument[] → Clause. Each document is the root of its own
+ * clause tree; one document is primary. Documents and clauses are
+ * contained, not relationships, and parties are PartyRefs.
+ *
+ * This is what a host gives loadAgreement (AgreementSpec in
+ * src/engine/agreement.ts mirrors it, less the archives) and what it keeps.
+ * The engine computes agreementHash and each documentHash; a value given
+ * must match.
+ *
+ * Instance ids: the document id, then the slot path in kebab-case (and, in
+ * a repeated slot, the clause's key): "licence", "licence/late-payment",
+ * "schedule".
+ */
+namespace org.accordproject.agreement@1.0.0
+
+import org.accordproject.crypto@1.0.0.{ContentHash}
+import org.accordproject.templatedata@1.0.0.{TemplateData}
+import org.accordproject.party@1.0.0.{PartyRef}
+import org.accordproject.template@1.0.0.{TemplateReference}
+
+/**
+ * A clause: a template instance in a slot of its document's tree. Its
+ * template is absent only in a slot fixed to one template (the parent's
+ * manifest names it).
+ */
+concept Clause {
+  o TemplateReference template optional
+  o TemplateData data
+}
+
+/**
+ * A document's clauses by slot path inside the document: "late-payment",
+ * "schedule/m-delivery" in a repeated slot, "a/b" for a clause of a clause.
+ */
+map ClauseMap {
+  o String
+  o Clause
+}
+
+/** Which document fills each document reference the document's templates declare (manifest "documents"): name → documentId. */
+map DocumentReferences {
+  o String
+  o String
+}
+
+/**
+ * A document: the root of its own clause tree, drafted and accepted as
+ * itself. A document whose template has no logic is a text document:
+ * drafted, never triggered, with no state; it is never the primary.
+ */
+concept AgreementDocument {
+  o String documentId regex=/^[A-Za-z0-9._-]+$/
+  /** SHA-256 over the canonical document: its id, each instance's id, template hash and data, and its references (when it has any). Computed by the engine. */
+  o ContentHash documentHash optional
+  o TemplateReference template
+  o TemplateData data
+  o ClauseMap clauses optional
+  o DocumentReferences references optional
+}
+
+/**
+ * An agreement: its documents, the primary one (where a caller's request
+ * enters) and its parties.
+ */
+concept Agreement {
+  o String agreementId
+  /**
+   * SHA-256 over the canonical agreement: its id, every instance's id,
+   * template hash and data (the primary document first, then the others in
+   * order, each in tree order), and, when present, the documents'
+   * references and the parties. Computed by the engine.
+   */
+  o ContentHash agreementHash optional
+  /** The documentId of the primary document. */
+  o String primary
+  o AgreementDocument[] documents
+  o PartyRef[] parties optional
+}

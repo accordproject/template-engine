@@ -1,0 +1,73 @@
+/*
+ * The published org.accordproject.crypto@1.0.0
+ * (https://models.accordproject.org/crypto/crypto@1.0.0.cto): the same
+ * declarations, with shorter comments.
+ *
+ * The engine makes and accepts one kind of ContentHash for now: SHA_256,
+ * HEX, 64 lowercase digits. What each hash covers, and how it is made
+ * canonical, is said where the field is declared.
+ */
+namespace org.accordproject.crypto@1.0.0
+
+enum HashAlgorithmType {
+  o SHA_256
+  o SHA_384
+  o SHA_512
+  o SHA3_256
+  o SHA3_512
+  o KECCAK_256
+  o BLAKE2B_256
+  o BLAKE3
+  o CUSTOM
+}
+
+/** The algorithm that made a digest. With CUSTOM, customName names it and uri may point to its specification. */
+concept HashAlgorithm {
+  o HashAlgorithmType type
+  o String customName optional
+  o String uri optional
+}
+
+/** How a digest is written as text. */
+enum HashEncoding {
+  o HEX
+  o HEX_0X
+  o BASE64
+  o BASE64URL
+  o MULTIBASE
+}
+
+/** A digest, with what is needed to read it. */
+concept Hash {
+  o HashAlgorithm algorithm
+  o String value
+  o HashEncoding encoding default="HEX"
+}
+
+/** How content became bytes before it was hashed. */
+enum CanonicalizationType {
+  o RAW_BYTES
+  o RFC8785_JCS
+  o DAG_CBOR
+  o ZIP_NORMALIZED
+  o CUSTOM
+}
+
+concept Canonicalization {
+  o CanonicalizationType type default="RAW_BYTES"
+  o String customName optional
+  o String uri optional
+}
+
+/** A hash of a content artifact. */
+concept ContentHash extends Hash {
+  o Canonicalization canonicalization optional
+  o String mediaType optional
+  o Long byteLength optional
+}
+
+/** An external resource and its content hash. */
+concept HashedResource {
+  o String uri optional
+  o ContentHash hash
+}
