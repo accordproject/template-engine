@@ -30,13 +30,15 @@ export function codeSymbol(c:string) : string {
 }
 
 /**
- * Replaces currency tokens (K for symbol, CCC for code) in a format string
+ * Replaces currency tokens (K for symbol, CCC for code) in a format string.
+ * The tokens are case sensitive, so lowercase letters in the rest of the
+ * format (e.g. 'per kg') are kept as they are.
  * @param {string} format - the format string
  * @param {string} code - the currency code
  * @returns {string} the format string with tokens replaced
  */
 export function replaceCurrencyTokens(format: string, code: string): string {
     return format
-        .replace(/K/gi, codeSymbol(code))
-        .replace(/CCC/gi, code);
+        .replace(/K/g, codeSymbol(code))
+        .replace(/CCC/g, code);
 }
