@@ -82,7 +82,27 @@ export function removeSync(path:string) {
 }
 
 /**
- * Writes user code (a formula or condition) as a TypeScript function.
+ * Names that a formula can't use for a constant holding the property of the same name:
+ * the names the engine itself gives to formulas, and the words that JavaScript reserves
+ * in strict mode. Concerto allows all of them as property names.
+ */
+const RESERVED_FORMULA_NAMES = new Set([
+    // supplied by the engine: see writeFunctionToString and JavaScriptEvaluator
+    'data', 'library', 'options', 'now', 'locale', 'dayjs', 'jp',
+    // reserved words
+    'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete',
+    'do', 'else', 'enum', 'export', 'extends', 'false', 'finally', 'for', 'function', 'if',
+    'import', 'in', 'instanceof', 'new', 'null', 'return', 'super', 'switch', 'this', 'throw',
+    'true', 'try', 'typeof', 'var', 'void', 'while', 'with',
+    // reserved in strict mode
+    'arguments', 'eval', 'implements', 'interface', 'let', 'package', 'private', 'protected',
+    'public', 'static', 'yield',
+]);
+
+/**
+ * Writes user code (a formula or condition) as a TypeScript function. Each property of the
+ * template model is available to the code as a constant, except those whose name is in
+ * RESERVED_FORMULA_NAMES: the code reads them from `data` instead, e.g. `data.options`.
  * @param {ClassDeclaration} templateClass - the template model class
  * @param {string} functionName - the name of the generated function
  * @param {string} returnType - the TypeScript return type of the generated function
@@ -98,9 +118,11 @@ export function writeFunctionToString(templateClass:ClassDeclaration, functionNa
     result += `export function ${functionName}(data:TemplateModel.I${templateClass.getName()}, library:any, options:GenerationOptions) : ${returnType} {\n`;
     result += '   const now = dayjs(options?.now);\n';
     result += '   const locale = options?.locale;\n';
-    templateClass.getProperties().forEach((p: Property) => {
-        result += `   const ${p.getName()} = data.${p.getName()};\n`;
-    });
+    templateClass.getProperties()
+        .filter((p: Property) => !RESERVED_FORMULA_NAMES.has(p.getName()))
+        .forEach((p: Property) => {
+            result += `   const ${p.getName()} = data.${p.getName()};\n`;
+        });
     result += '   ' + (tsModule ? wrapExpressionWithReturn(tsModule, code) : code) + '\n';
     result += '}\n';
     result += '\n';

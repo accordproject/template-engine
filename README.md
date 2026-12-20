@@ -238,6 +238,13 @@ const engine = new TemplateMarkInterpreter(template.getModelManager(), {}, undef
 The result is a `CompiledUserLogic`: a plain object that holds only strings, so it can be sent
 to a worker with `postMessage` and the interpreter created there.
 
+## Field names in formulas
+
+Formulas and conditions can use each field of the template model by its name, as in
+`{{% return price * 2 %}}`. If a field has a name that the engine already uses (`data`, `library`,
+`options`, `now`, `locale`, `dayjs` or `jp`), or a JavaScript reserved word such as `class`, read
+it from `data` instead: `data.options`.
+
 ## LLM providers
 
 The optional [LLM executor](docs/llm-executor.md) talks to providers through their official
