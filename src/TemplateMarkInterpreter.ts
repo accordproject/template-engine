@@ -257,6 +257,22 @@ function getJsonPath(rootData: any, currentNode: any, paths: string[], modelMana
     return withPath.length > 0 ? `$${withPath.join('')}` : '$';
 }
 
+/**
+ * Returns true if names inside a block refer to the properties of the block's own value,
+ * rather than to those of the data around it. The else branch of an optional, and an
+ * optional that guards a scalar, keep the surrounding scope.
+ * @param {ModelManager} modelManager the model manager used to resolve enums
+ * @param {*} block the TemplateMark node of the block
+ * @param {string} childKey the property of the block that holds the names, e.g. whenSome
+ * @returns {boolean} true if the block changes the scope
+ */
+function changesScope(modelManager: ModelManager, block: any, childKey: string): boolean {
+    if (OPTIONAL_DEFINITION_RE.test(block.$class)) {
+        return childKey === 'whenSome' && !isScalarType(modelManager, block.elementType);
+    }
+    return NAVIGATION_NODES.includes(block.$class) && block.name !== 'top';
+}
+
 // the key is a path[] joined with '/' from the traverse library
 // the value is the evaluation result
 type UserCodeResult = Record<string, any>;
@@ -740,7 +756,7 @@ export class TemplateMarkInterpreter {
      *
      * Checks:
      * 1. Variable names are valid properties in the template model
-     * 2. Optional properties have guards
+     * 2. Optional properties of the template model have guards
      * @param {*} templateMark the TemplateMark JSON object
      * @returns {*} TemplateMark JSON that has been typed checked and has type metadata added
      * @throws {Error} if the templateMark document is invalid
@@ -761,28 +777,27 @@ export class TemplateMarkInterpreter {
 
         const errors: Array<{ propertyName: string, message: string }> = [];
         const templateClass = this.templateClass;
-        const guardBlockPaths: Map<string, string> = new Map();
+        const templateModelManager = this.modelManager;
 
         traverse(templateMark).forEach(function (node: any) {
             if (!node || typeof node !== 'object' || !node.$class) return;
 
-            const currentPath = this.path.join('/');
-            if (OPTIONAL_DEFINITION_RE.test(node.$class) ||
-                CONDITIONAL_DEFINITION_RE.test(node.$class) ||
-                WITH_DEFINITION_RE.test(node.$class)) {
-                guardBlockPaths.set(node.name, currentPath);
-            }
             if (VARIABLE_DEFINITION_RE.test(node.$class) ||
                 ENUM_VARIABLE_DEFINITION_RE.test(node.$class) ||
                 FORMATTED_VARIABLE_DEFINITION_RE.test(node.$class)) {
                 const propName = node.name;
-                if (propName && propName !== 'this') {
+                // this.path[n] is the property of the nth ancestor that leads to this node
+                const ancestors = this.parents.map((parent, n) => ({ block: parent.node, childKey: this.path[n] }))
+                    .filter(({ block }) => block.$class);
+                // inside e.g. {{#with}} or a list, the name refers to a property of another type
+                const inTemplateScope = !ancestors.some(({ block, childKey }) =>
+                    changesScope(templateModelManager, block, childKey));
+                if (propName && propName !== 'this' && inTemplateScope) {
                     try {
                         const property = templateClass.getProperty(propName);
                         if (property && property.isOptional()) {
-                            const guardPath = guardBlockPaths.get(propName);
-                            const isGuarded = guardPath !== undefined &&
-                                (currentPath === guardPath || currentPath.startsWith(guardPath + '/'));
+                            const isGuarded = ancestors.some(({ block }) => block.name === propName &&
+                                (OPTIONAL_DEFINITION_RE.test(block.$class) || CONDITIONAL_DEFINITION_RE.test(block.$class)));
                             if (!isGuarded) {
                                 errors.push({
                                     propertyName: propName,
@@ -791,7 +806,7 @@ export class TemplateMarkInterpreter {
                             }
                         }
                     } catch {
-                        // Property not found at root level, might be nested - skip
+                        // Not a property of the template model - skip
                     }
                 }
             }
