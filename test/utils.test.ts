@@ -208,6 +208,18 @@ describe('src/utils.ts unit test suite', () => {
             expect(output).toContain('return count > 10 && active;');
             expect(output.endsWith('}\n\n')).toBe(true);
         });
+
+        test('does not declare a constant for a property whose name is taken or reserved', () => {
+            const manager = new ModelManager();
+            manager.addCTOModel('namespace test@1.0.0\nconcept Data { o String title o String options o String now o String class }', 'model.cto');
+
+            const output = writeFunctionToString(manager.getType('test@1.0.0.Data'), 'formula', 'any', 'return title;');
+
+            expect(output).toContain('const title = data.title;');
+            expect(output).not.toContain('data.options');
+            expect(output).not.toContain('data.now');
+            expect(output).not.toContain('data.class');
+        });
     });
 
     describe('nameUserCode', () => {
