@@ -33,6 +33,7 @@ import { pathToFileURL } from 'node:url';
 import { canonicalJson, sha256Hex } from './canonical.js';
 import { contentHash } from './content-hash.js';
 import { isLogic, type Logic } from './logic.js';
+import { baseModelFiles, modelsFor } from './models.js';
 
 export const SEMANTICS = '1.0.0-draft';
 export const UNPINNED = 'UNPINNED';
@@ -313,7 +314,8 @@ export class Library {
 /**
  * Loads template directories, pinning each unpinned slot or document
  * reference to the archive with its name and version: an archive is hashed
- * after every archive it names.
+ * after every archive it names. Each archive's models are then checked
+ * (checkModels).
  */
 export async function loadLibrary(dirs: readonly string[]): Promise<Library> {
   const sources = new Map<string, { dir: string; src: ReturnType<typeof readArchiveSource> }>(dirs.map((d) => {
@@ -342,7 +344,43 @@ export async function loadLibrary(dirs: readonly string[]): Promise<Library> {
     return p;
   };
   for (const label of sources.keys()) await load(label, []);
+  for (const a of library.archives()) {
+    const named = namedBy(a, library);
+    if (named) checkModels(a, named);
+  }
   return library;
+}
+
+/** The archives a manifest names by hash, and those they name in turn. Undefined if the library lacks one. */
+function namedBy(a: Archive, library: Library): Archive[] | undefined {
+  const found = new Map<string, Archive>();
+  const next = [a];
+  for (let x = next.pop(); x; x = next.pop()) {
+    for (const d of [...Object.values(x.manifest.slots), ...Object.values(x.manifest.documents)]) {
+      if (!d.template || found.has(d.template.hash)) continue;
+      const named = library.get(d.template.hash);
+      if (!named) return undefined;
+      found.set(named.hash, named);
+      next.push(named);
+    }
+  }
+  return [...found.values()];
+}
+
+/**
+ * Refuses an archive whose models do not load from the base models, its own
+ * files and the templates it names by hash (`named`). Those are all its
+ * hash fixes: a type that only happens to be loaded beside it, such as one
+ * from whatever fills an interface slot, could be missing or differ in
+ * another agreement.
+ */
+export function checkModels(a: Archive, named: readonly Archive[]): void {
+  const files = [a, ...named].flatMap((x) => x.files.filter((f) => f.path.endsWith('.cto')).map((f) => ({ path: `${x.name}/${f.path}`, cto: f.text })));
+  try {
+    modelsFor([...baseModelFiles(), ...files]);
+  } catch (e) {
+    throw new ArchiveError(`${a.name}@${a.version}: its models do not load from the base models, its own files and the templates it names by hash. ${(e as Error).message}`);
+  }
 }
 
 // ── Interfaces ──────────────────────────────────────────────────────────
