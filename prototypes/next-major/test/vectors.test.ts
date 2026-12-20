@@ -9,10 +9,10 @@
  */
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { defineLogic, hexOf, SEMANTICS_VERSION, templateHash, type Archive, type Logic } from '@accordproject/template-engine';
 import {
-  CONFORMANCE, loadStoredArchive, readSuites, readVectors, regressionBreach, replayVector, runSuite,
+  CONFORMANCE, loadStoredArchive, main, readSuites, readVectors, regressionBreach, replayVector, runSuite,
 } from '../scripts/conformance.js';
 import { repoPath } from '../src/engine/models.js';
 
@@ -89,6 +89,35 @@ describe('conformance vectors', () => {
     expect(report.ok).toBe(false);
     expect(report.steps[1]).toMatchObject({ ok: false, difference: expect.stringContaining('$.response.clauseSaid') });
     expect(report.steps.filter((s) => !s.ok)).toHaveLength(1);
+  });
+});
+
+describe('a store in another folder', () => {
+  const root = repoPath('out', 'conformance-elsewhere');
+  const drafting = suites.find((s) => s.suite.cases.some((c) => c.op === 'draftWith'))!.suite;
+
+  it('replay and drafting read the folder they are given, not the engine\'s own', async () => {
+    const archives = join(root, 'empty');
+    const report = await replayVector(vectors[0]!.vector, { archives });
+    expect(report).toMatchObject({ ok: false, error: expect.stringMatching(/No archive .* under out\/conformance-elsewhere\/empty/) });
+    const cases = await runSuite(drafting, { archives });
+    expect(cases.length).toBeGreaterThan(0);
+    for (const c of cases) expect(c).toMatchObject({ ok: false, difference: expect.stringContaining('No archive') });
+  });
+
+  it('the command line runs whatever store it is given', async () => {
+    rmSync(root, { recursive: true, force: true });
+    cpSync(CONFORMANCE, root, { recursive: true });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(await main([], root)).toBe(0);
+      // Loaded archives are kept per folder, so the failing store is a folder of its own.
+      cpSync(join(CONFORMANCE, 'vectors'), join(root, 'bare', 'vectors'), { recursive: true });
+      expect(await main([], join(root, 'bare'))).toBe(1);
+    } finally {
+      log.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

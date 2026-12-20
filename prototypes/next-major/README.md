@@ -29,6 +29,7 @@ can still change.
 | `src/engine/` | The engine. `index.ts` is the public API. `testing.ts` is a test host with in-memory records, and `trust.ts` verifies passkeys and signed statements |
 | `src/stdlib/` | Exact money arithmetic, hashing, bytes and calendar helpers |
 | `src/generated/` | Types generated from `models/` (`npm run compile`) |
+| `src/tooling/` | The types generator, for any repository of templates. The conformance runner and the runtime-text lint in `scripts/` also take another repository's folders |
 | `models/accordproject/` | The base models. Money and crypto (content hashes) are the published Accord Project models; agreement, runtime, template, template data and party are drafts |
 | `models/assurance/` | A draft extension package: what the trust layer attests |
 | `samples/` | The copyright licence agreement (a licence with a late payment clause, and a schedule) and its late payment clause. Adapted from the Accord Project template library |

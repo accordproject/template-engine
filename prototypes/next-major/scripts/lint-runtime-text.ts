@@ -266,9 +266,9 @@ export function lintTemplate(templateDir: string, root = templateDir): Finding[]
   return out;
 }
 
-/** Every template in the repository. */
-export function lintTemplates(root = repoPath()): Finding[] {
-  return globSync('samples/*/package.json', { cwd: root }).sort().flatMap((p) => lintTemplate(join(root, dirname(p)), root));
+/** Every template whose package.json the glob finds under `root` (default: the engine's samples). */
+export function lintTemplates(root = repoPath(), templates = 'samples/*/package.json'): Finding[] {
+  return globSync(templates, { cwd: root }).sort().flatMap((p) => lintTemplate(join(root, dirname(p)), root));
 }
 
 export const describeFinding = (f: Finding): string =>

@@ -112,6 +112,8 @@ export interface VectorReport {
 }
 
 export interface ReplayOptions {
+  /** The folder of archives stored by hash (default: the engine's own, conformance/archives). */
+  archives?: string;
   /** Template regression: archives to run in place of the vector's, by the hash they replace. */
   replace?: ReadonlyMap<string, Archive>;
 }
@@ -178,7 +180,7 @@ export async function replayVector(v: SessionVector, options: ReplayOptions = {}
   try {
     const hashes = new Map<string, string>();
     for (const [from, a] of replace) if (v.archives.includes(from)) hashes.set(from, a.hash);
-    const archives = await Promise.all(v.archives.map((h) => replace.get(h) ?? loadStoredArchive(h)));
+    const archives = await Promise.all(v.archives.map((h) => replace.get(h) ?? loadStoredArchive(h, options.archives)));
     // Conformance: the vector's agreement and document hashes are given, and must match. Regression: the new archives move them.
     const given = regression
       ? { ...rehash(v.agreement, hashes), agreementHash: undefined, documents: rehash(v.agreement.documents, hashes).map(({ documentHash: _, ...d }) => d) }
@@ -249,6 +251,11 @@ export interface PrimitiveSuite {
 const big = (x: unknown) => BigInt(String(x));
 const amt = (x: unknown) => x as IPreciseAmount;
 
+async function draftStored(hash: string, data: Record<string, unknown>, archives?: string): Promise<{ text: string; hash: string }> {
+  const { text, hash: drafted } = draftWith(await loadStoredArchive(hash, archives), data as never);
+  return { text, hash: drafted };
+}
+
 /** The operations primitive suites name: the engine's own and the stdlib's, with JSON in and out (integers beyond doubles as strings). */
 export const OPS: Record<string, (...args: any[]) => unknown | Promise<unknown>> = {
   // canonical JSON and hashing
@@ -260,10 +267,7 @@ export const OPS: Record<string, (...args: any[]) => unknown | Promise<unknown>>
   canonicalText: (t: string) => canonicalText(t),
   textHash: (t: string) => textHash(t),
   formatDateTime: (iso: string, pattern: string, offset: string) => formatDateTime(iso, pattern, offset),
-  draftWith: async (hash: string, data: Record<string, unknown>) => {
-    const d = draftWith(await loadStoredArchive(hash), data as never);
-    return { text: d.text, hash: d.hash };
-  },
+  draftWith: (hash: string, data: Record<string, unknown>) => draftStored(hash, data),
   // decimals and money (PreciseAmount: an integer unscaledValue at the unit's scale)
   'money.parse': (text: string, unit: IUnit) => money.parse(text, unit),
   'money.add': (a: unknown, b: unknown) => money.add(amt(a), amt(b)),
@@ -289,10 +293,11 @@ export interface CaseReport {
   difference?: string;
 }
 
-export async function runSuite(suite: PrimitiveSuite): Promise<CaseReport[]> {
+/** Runs a suite's cases. `archives` is the folder draftWith reads stored archives from, as for replayVector. */
+export async function runSuite(suite: PrimitiveSuite, { archives }: Pick<ReplayOptions, 'archives'> = {}): Promise<CaseReport[]> {
   const out: CaseReport[] = [];
   for (const [index, c] of suite.cases.entries()) {
-    const op = OPS[c.op];
+    const op: ((...args: any[]) => unknown) | undefined = c.op === 'draftWith' ? (hash, data) => draftStored(hash, data, archives) : OPS[c.op];
     if (!op) {
       out.push({ index, op: c.op, ok: false, difference: `unknown op ${c.op}` });
       continue;
@@ -328,14 +333,16 @@ export async function regress(archives: readonly Archive[], root = CONFORMANCE):
       const next = archives.find((a) => a.name === old.name && a.hash !== h);
       if (next) replace.set(h, next);
     }
-    if (replace.size) out.push({ ...(await replayVector(vector, { replace })), file });
+    if (replace.size) out.push({ ...(await replayVector(vector, { replace, archives: join(root, 'archives') })), file });
   }
   return out;
 }
 
 // ── CLI ─────────────────────────────────────────────────────────────────
 
-async function main(argv: string[]): Promise<number> {
+/** The command line, over the vectors, suites and archives under `root`. Returns the exit code. */
+export async function main(argv: string[], root = CONFORMANCE): Promise<number> {
+  const archives = join(root, 'archives');
   const print = (r: VectorReport) => {
     const bad = r.steps.filter((s) => !s.ok);
     console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.file ?? r.id}: ${r.steps.length} steps${r.error ? `; ${r.error}` : ''}`);
@@ -346,23 +353,23 @@ async function main(argv: string[]): Promise<number> {
     if (!dirs.length) throw new Error('regress needs one or more template directories');
     // The stored archives stand in for the packaging step: a new template's unpinned references pin to them by name and version.
     const library = await loadLibrary(dirs);
-    const reports = await regress(library.archives());
+    const reports = await regress(library.archives(), root);
     reports.forEach(print);
     console.log(`template regression: ${reports.filter((r) => r.ok).length}/${reports.length} vectors pass`);
     return reports.every((r) => r.ok) ? 0 : 1;
   }
   let failed = 0;
-  const vectors = readVectors();
+  const vectors = readVectors(root);
   for (const { file, vector } of vectors) {
-    const r = { ...(await replayVector(vector)), file };
+    const r = { ...(await replayVector(vector, { archives })), file };
     if (!r.ok) failed++;
     print(r);
   }
   let cases = 0;
   let caseFailures = 0;
-  const suites = readSuites();
+  const suites = readSuites(root);
   for (const { file, suite } of suites) {
-    const rs = await runSuite(suite);
+    const rs = await runSuite(suite, { archives });
     cases += rs.length;
     const bad = rs.filter((c) => !c.ok);
     caseFailures += bad.length;

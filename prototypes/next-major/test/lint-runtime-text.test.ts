@@ -14,6 +14,20 @@ describe('runtime text lint (decisions 7 and 14)', () => {
     expect(lintTemplates()).toEqual([]);
   });
 
+  it('finds templates wherever the glob says they are', () => {
+    const root = repoPath('out', 'lint-elsewhere');
+    const logic = join(root, 'templates', 'one', 'logic');
+    mkdirSync(logic, { recursive: true });
+    writeFileSync(join(root, 'templates', 'one', 'package.json'), '{}');
+    writeFileSync(join(logic, 'logic.ts'), 'const a = `For ${name}`;\n');
+    try {
+      expect(lintTemplates(root, 'templates/*/package.json').map((f) => f.file)).toEqual(['templates/one/logic/logic.ts']);
+      expect(lintTemplates(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('flags strings built from formatted dates and amounts', () => {
     const src = `
       const a = refuse(\`Exceeds the limit of \${gbp(limit)}\`);
