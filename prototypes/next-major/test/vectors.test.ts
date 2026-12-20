@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { defineLogic, hexOf, SEMANTICS_VERSION, templateHash, type Archive, type Logic } from '@accordproject/template-engine';
 import {
-  CONFORMANCE, loadStoredArchive, main, readSuites, readVectors, regressionBreach, replayVector, runSuite,
+  CONFORMANCE, loadStoredArchive, main, readSuites, readVectors, regressionBreach, replayVector, runSuite, unusedArchives,
 } from '../scripts/conformance.js';
 import { repoPath } from '../src/engine/models.js';
 
@@ -114,6 +114,39 @@ describe('a store in another folder', () => {
       // Loaded archives are kept per folder, so the failing store is a folder of its own.
       cpSync(join(CONFORMANCE, 'vectors'), join(root, 'bare', 'vectors'), { recursive: true });
       expect(await main([], join(root, 'bare'))).toBe(1);
+    } finally {
+      log.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('unused archives', () => {
+  const root = repoPath('out', 'conformance-unused');
+  const usedByVector = vectors[0]!.vector.archives[0]!;
+  const drafting = suites.find((s) => s.suite.cases.some((c) => c.op === 'draftWith'))!;
+  const usedBySuite = drafting.suite.cases.find((c) => c.op === 'draftWith')!.args[0] as string;
+  const unused = 'f'.repeat(64);
+
+  it('the store holds none', () => {
+    expect(unusedArchives()).toEqual([]);
+  });
+
+  it('names an archive no session lists and no drafting case drafts, and the command line fails', async () => {
+    rmSync(root, { recursive: true, force: true });
+    for (const hash of vectors[0]!.vector.archives) cpSync(join(CONFORMANCE, 'archives', hash), join(root, 'archives', hash), { recursive: true });
+    cpSync(join(CONFORMANCE, 'archives', usedBySuite), join(root, 'archives', usedBySuite), { recursive: true });
+    for (const file of [vectors[0]!.file, drafting.file]) cpSync(join(CONFORMANCE, file), join(root, file));
+    cpSync(join(CONFORMANCE, 'src'), join(root, 'src'), { recursive: true });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(unusedArchives(root)).toEqual([]);
+      expect(await main([], root)).toBe(0);
+      cpSync(join(CONFORMANCE, 'archives', usedByVector), join(root, 'archives', unused), { recursive: true });
+      expect(unusedArchives(root)).toEqual([unused]);
+      expect(await main([], root)).toBe(1);
+      expect(log.mock.calls.flat().join('\n')).toContain(`unused archive ${unused}`);
+      expect(unusedArchives(join(root, 'vectors'))).toEqual([]); // no archives folder at all
     } finally {
       log.mockRestore();
       rmSync(root, { recursive: true, force: true });

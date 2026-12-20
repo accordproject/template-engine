@@ -2,7 +2,8 @@
  * The conformance runner (design: Conformance): loads every vector in
  * conformance/, runs it through the engine and compares bytes.
  *
- *   npx tsx scripts/conformance.ts                       run every session vector and primitive suite
+ *   npx tsx scripts/conformance.ts                       run every session vector and primitive suite, and
+ *                                                        fail if a stored archive is used by none of them
  *   npx tsx scripts/conformance.ts regress <dir>…        template regression: rerun the vectors with each
  *                                                        template directory's archive in place of its predecessor
  *
@@ -31,7 +32,7 @@
  * kind may not change.
  */
 import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   canonicalJson, digestOf, draftWith, hexOf, trigger, instantiate, isCommitted, isRejection, loadAgreement, loadArchive, loadLibrary, repoPath, templateHash,
@@ -318,6 +319,15 @@ export function readSuites(root = CONFORMANCE): { file: string; suite: Primitive
   return globSync('primitives/*/*.json', { cwd: root }).sort().map((file) => ({ file, suite: JSON.parse(readFileSync(join(root, file), 'utf8')) as PrimitiveSuite }));
 }
 
+/** The stored archives that no session lists and no drafting case drafts, such as those a re-recording left behind. Delete them by hand. */
+export function unusedArchives(root = CONFORMANCE): string[] {
+  const used = new Set([
+    ...readVectors(root).flatMap(({ vector }) => vector.archives),
+    ...readSuites(root).flatMap(({ suite }) => suite.cases.filter((c) => c.op === 'draftWith').map((c) => c.args[0] as string)),
+  ]);
+  return globSync('archives/*/package.json', { cwd: root }).map((p) => basename(dirname(p))).filter((hash) => !used.has(hash)).sort();
+}
+
 // ── Template regression ─────────────────────────────────────────────────
 
 /**
@@ -376,9 +386,11 @@ export async function main(argv: string[], root = CONFORMANCE): Promise<number> 
     console.log(`${bad.length ? 'FAIL' : 'ok  '} ${file}: ${rs.length - bad.length}/${rs.length} cases`);
     for (const c of bad) console.log(`       case ${c.index} (${c.op}): ${c.difference}`);
   }
+  const unused = unusedArchives(root);
+  for (const hash of unused) console.log(`FAIL unused archive ${hash}: no session or drafting case uses it; delete its folder`);
   const steps = vectors.reduce((n, v) => n + v.vector.steps.length, 0);
   console.log(`conformance: ${vectors.length - failed}/${vectors.length} session vectors (${steps} steps), ${cases - caseFailures}/${cases} primitive cases in ${suites.length} suites`);
-  return failed || caseFailures ? 1 : 0;
+  return failed || caseFailures || unused.length ? 1 : 0;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
