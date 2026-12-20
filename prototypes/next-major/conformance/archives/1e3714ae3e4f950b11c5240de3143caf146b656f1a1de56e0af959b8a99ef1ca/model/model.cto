@@ -1,0 +1,49 @@
+namespace org.conformance.probedocument@1.0.0
+
+import org.accordproject.templatedata@1.0.0.{TemplateData, StateData}
+import org.accordproject.runtime@1.0.0.{Request, Response, Declined, Notification, TimerFiring}
+
+concept ProbeDocumentData extends TemplateData {
+  o String title
+  o DateTime signedAt
+}
+
+concept ProbeDocumentState extends StateData {
+  o Integer asked
+  o String[] clauseSaid
+  o Integer ticks
+}
+
+/** Ask the clause, then record the answer whatever it was. */
+transaction Ask extends Request {
+  o Boolean clauseDeclines
+}
+
+/** Write, then decline: the root's decline commits nothing. */
+transaction Refuse extends Request {}
+
+/** Write, notify, then throw: a Fault commits nothing. */
+transaction Boom extends Request {}
+
+/** Arm a timer a day on, whose firing declines. */
+transaction Arm extends Request {}
+
+transaction Tick extends TimerFiring {}
+
+transaction Asked extends Response {
+  o String clauseSaid
+}
+
+transaction Armed extends Response {
+  o DateTime at
+}
+
+transaction Ticked extends Response {}
+
+transaction DocumentRefused extends Declined {
+  o String reason
+}
+
+event AnswerRecorded extends Notification {
+  o String clauseSaid
+}

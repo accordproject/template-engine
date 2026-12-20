@@ -1,0 +1,796 @@
+{
+ "suite": "decimals",
+ "semantics": "1.0.0-draft",
+ "recorded": false,
+ "description": "PreciseAmount arithmetic (an integer unscaledValue, as a decimal string, at the unit's scale) and half-even rounding, exact at any size. Written by hand; rounding computed with exact rationals.",
+ "cases": [
+  {
+   "op": "money.parse",
+   "args": [
+    "1,234.56",
+    {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "123456",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   },
+   "note": "commas are ignored; the amount is exact at the unit's scale"
+  },
+  {
+   "op": "money.parse",
+   "args": [
+    "-0.5",
+    {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "-50",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   }
+  },
+  {
+   "op": "money.parse",
+   "args": [
+    "12",
+    {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "1200",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   }
+  },
+  {
+   "op": "money.parse",
+   "args": [
+    "1.005",
+    {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   ],
+   "throws": true,
+   "note": "more decimal places than the scale is refused, not rounded"
+  },
+  {
+   "op": "money.parse",
+   "args": [
+    "1e3",
+    {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   ],
+   "throws": true
+  },
+  {
+   "op": "money.add",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1050",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    },
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "-2075",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    }
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "-1025",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   }
+  },
+  {
+   "op": "money.add",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "9007199254740993",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    },
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    }
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "9007199254740994",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   },
+   "note": "exact beyond 2^53"
+  },
+  {
+   "op": "money.add",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    },
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "currencyCode": "USD",
+      "scale": 2
+     }
+    }
+   ],
+   "throws": true,
+   "note": "different currencies do not combine"
+  },
+  {
+   "op": "money.add",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    },
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 3
+     }
+    }
+   ],
+   "throws": true,
+   "note": "nor do different scales"
+  },
+  {
+   "op": "money.sub",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "100",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    },
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "250",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    }
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "-150",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   }
+  },
+  {
+   "op": "money.compare",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "2500000",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    },
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "2500000",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    }
+   ],
+   "expect": 0
+  },
+  {
+   "op": "money.compare",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "2500001",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    },
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "2500000",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    }
+   ],
+   "expect": 1
+  },
+  {
+   "op": "money.compare",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "-1",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    },
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "0",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    }
+   ],
+   "expect": -1
+  },
+  {
+   "op": "money.multiply",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "9007199254740993",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    },
+    "3"
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "27021597764222979",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   }
+  },
+  {
+   "op": "money.decimal",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "-5",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    }
+   ],
+   "expect": "-0.05"
+  },
+  {
+   "op": "money.decimal",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "123456",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    }
+   ],
+   "expect": "1234.56"
+  },
+  {
+   "op": "money.decimal",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "7",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 0
+     }
+    }
+   ],
+   "expect": "7"
+  },
+  {
+   "op": "money.decimal",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 6
+     }
+    }
+   ],
+   "expect": "0.000001"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "5",
+    "2"
+   ],
+   "expect": "2",
+   "note": "n / d rounded half to even"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "7",
+    "2"
+   ],
+   "expect": "4",
+   "note": "n / d rounded half to even"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "-5",
+    "2"
+   ],
+   "expect": "-2",
+   "note": "n / d rounded half to even"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "-7",
+    "2"
+   ],
+   "expect": "-4",
+   "note": "n / d rounded half to even"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "1",
+    "3"
+   ],
+   "expect": "0",
+   "note": "n / d rounded half to even"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "2",
+    "3"
+   ],
+   "expect": "1",
+   "note": "n / d rounded half to even"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "-2",
+    "3"
+   ],
+   "expect": "-1",
+   "note": "n / d rounded half to even"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "5",
+    "-2"
+   ],
+   "expect": "-2",
+   "note": "n / d rounded half to even"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "0",
+    "5"
+   ],
+   "expect": "0",
+   "note": "n / d rounded half to even"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "15",
+    "10"
+   ],
+   "expect": "2",
+   "note": "n / d rounded half to even"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "25",
+    "10"
+   ],
+   "expect": "2",
+   "note": "n / d rounded half to even"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "123456789012345678901234567890",
+    "7"
+   ],
+   "expect": "17636684144620811271604938270",
+   "note": "n / d rounded half to even"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "1000000000000000000000000000005",
+    "10"
+   ],
+   "expect": "100000000000000000000000000000",
+   "note": "n / d rounded half to even"
+  },
+  {
+   "op": "money.divideHalfEven",
+   "args": [
+    "1",
+    "0"
+   ],
+   "throws": true,
+   "note": "division by zero"
+  },
+  {
+   "op": "money.rescale",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1005",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 3
+     }
+    },
+    2
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "100",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   },
+   "note": "scaling down rounds half to even; scaling up is exact"
+  },
+  {
+   "op": "money.rescale",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1015",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 3
+     }
+    },
+    2
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "102",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   },
+   "note": "scaling down rounds half to even; scaling up is exact"
+  },
+  {
+   "op": "money.rescale",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "-1005",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 3
+     }
+    },
+    2
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "-100",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   },
+   "note": "scaling down rounds half to even; scaling up is exact"
+  },
+  {
+   "op": "money.rescale",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "-1015",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 3
+     }
+    },
+    2
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "-102",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   },
+   "note": "scaling down rounds half to even; scaling up is exact"
+  },
+  {
+   "op": "money.rescale",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1004999",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 6
+     }
+    },
+    2
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "100",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   },
+   "note": "scaling down rounds half to even; scaling up is exact"
+  },
+  {
+   "op": "money.rescale",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "125",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    },
+    4
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "12500",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 4
+    }
+   },
+   "note": "scaling down rounds half to even; scaling up is exact"
+  },
+  {
+   "op": "money.parse",
+   "args": [
+    "-0.00",
+    {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   ],
+   "expect": {
+    "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+    "unscaledValue": "0",
+    "unit": {
+     "$class": "org.accordproject.money@1.0.0.Unit",
+     "code": "GBP",
+     "scheme": "iso4217",
+     "scale": 2
+    }
+   },
+   "note": "zero has one form, with no sign"
+  },
+  {
+   "op": "money.add",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "scale": 2
+     }
+    },
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "loyalty",
+      "scale": 2
+     }
+    }
+   ],
+   "throws": true,
+   "note": "one code in two schemes is two units"
+  },
+  {
+   "op": "money.add",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "identifier": "issue-1",
+      "scale": 2
+     }
+    },
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "1",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP",
+      "scheme": "iso4217",
+      "identifier": "issue-2",
+      "scale": 2
+     }
+    }
+   ],
+   "throws": true,
+   "note": "one code with two identifiers is two units"
+  }
+ ]
+}

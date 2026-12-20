@@ -1,0 +1,22 @@
+namespace org.accordproject.templatedata@1.0.0
+
+/**
+ * The root of every template's data. A template's model declares exactly one
+ * concrete subtype: that type *is* the template. No @template, no envelope.
+ *
+ * utcOffset (draft addition, contract 1.0 draft): the fixed offset drafting
+ * writes every date-time in, as an ISO 8601 offset such as "+05:30". Absent,
+ * drafting uses the template's declared default, else "+00:00". Nothing
+ * reaches a clause from its parent implicitly: a clause takes its parent's
+ * offset only through a binding in the parent's slot ("bind":
+ * {"utcOffset": "utcOffset"}).
+ */
+abstract concept TemplateData {
+  o String utcOffset regex=/^[+-][0-9]{2}:[0-9]{2}$/ optional
+}
+
+/**
+ * The root of every template's state. Every instance has state: a template
+ * with nothing to keep declares a subtype with no fields.
+ */
+abstract concept StateData {}

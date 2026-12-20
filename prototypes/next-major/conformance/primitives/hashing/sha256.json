@@ -1,0 +1,211 @@
+{
+ "suite": "hashing",
+ "semantics": "1.0.0-draft",
+ "recorded": false,
+ "description": "SHA-256 (lowercase hex) of UTF-8 strings, digests over canonical JSON, and the template hash. Written by hand: FIPS 180-4 test values, and hashes computed with an independent implementation from the design's rules.",
+ "cases": [
+  {
+   "op": "sha256Hex",
+   "args": [
+    ""
+   ],
+   "expect": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "note": "FIPS 180-4: the empty string"
+  },
+  {
+   "op": "sha256Hex",
+   "args": [
+    "abc"
+   ],
+   "expect": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+   "note": "FIPS 180-4: abc"
+  },
+  {
+   "op": "sha256Hex",
+   "args": [
+    "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+   ],
+   "expect": "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+   "note": "FIPS 180-4: the 448-bit message"
+  },
+  {
+   "op": "sha256Hex",
+   "args": [
+    "£25,000.00"
+   ],
+   "expect": "e01d568b42c85beaa1201a83f3b84db682b21c8331b6fc657fdbff0961c86748",
+   "note": "a string is hashed as its UTF-8 bytes"
+  },
+  {
+   "op": "sha256Hex",
+   "args": [
+    "é"
+   ],
+   "expect": "bf12767b0f2a56b2190075bae8169f656e3ce8d6357d4aff184bc6c7ea48f9f6",
+   "note": "no normalisation: hashing takes the bytes it is given"
+  },
+  {
+   "op": "digestOf",
+   "args": [
+    {
+     "b": 2,
+     "a": 1
+    }
+   ],
+   "expect": "43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777",
+   "note": "a digest is SHA-256 over canonical JSON"
+  },
+  {
+   "op": "digestOf",
+   "args": [
+    {
+     "$class": "org.accordproject.money@1.0.0.PreciseAmount",
+     "unscaledValue": "2500000",
+     "unit": {
+      "$class": "org.accordproject.money@1.0.0.Unit",
+      "code": "GBP", "scheme": "iso4217",
+      "scale": 2
+     }
+    }
+   ],
+   "expect": "ffecd72d149f3e415086cd9ea7158f18720e842bf871320096af45c79844d799",
+   "note": "a Concerto value's digest includes its $class"
+  },
+  {
+   "op": "digestOf",
+   "args": [
+    {
+     "request": {
+      "approvalId": "p1"
+     },
+     "textHash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "revision": 3
+    }
+   ],
+   "expect": "e6a6a1191e36e70f72892446433bc5de46ecf038ae4e14e6c1b0d2da5cebf252",
+   "note": "the shape of an approval digest: {request, textHash, revision}"
+  },
+  {
+   "op": "templateHash",
+   "args": [
+    {
+     "semantics": "1.0.0-draft",
+     "utcOffset": "+00:00",
+     "implements": [
+      "org.example.api@1.2.0"
+     ],
+     "slots": {
+      "latePayment": {
+       "interface": "org.accordproject.latepayment.api@1.2.0",
+       "optional": true
+      }
+     }
+    },
+    [
+     {
+      "path": "text/grammar.md",
+      "text": "# {{title}}\n"
+     },
+     {
+      "path": "model/model.cto",
+      "text": "namespace org.example@1.0.0\n"
+     },
+     {
+      "path": "logic/logic.ts",
+      "text": "export default 1;\n"
+     }
+    ]
+   ],
+   "expect": "116c41e7b8110b6f7f4bf6e348b17dcd81ed910a1deb67c3cf50f4379610431f",
+   "note": "the manifest hash: covered files sorted by path as {path, sha256}, with implements, slots, semantics and utcOffset"
+  },
+  {
+   "op": "templateHash",
+   "args": [
+    {
+     "semantics": "1.0.0-draft",
+     "utcOffset": "+00:00",
+     "implements": [
+      "org.example.api@1.2.0"
+     ],
+     "slots": {
+      "latePayment": {
+       "interface": "org.accordproject.latepayment.api@1.2.0",
+       "optional": true
+      }
+     }
+    },
+    [
+     {
+      "path": "text/grammar.md",
+      "text": "# {{title}}\r\n"
+     },
+     {
+      "path": "model/model.cto",
+      "text": "namespace org.example@1.0.0\r\n"
+     },
+     {
+      "path": "logic/logic.ts",
+      "text": "export default 1;\r\n"
+     }
+    ]
+   ],
+   "expect": "116c41e7b8110b6f7f4bf6e348b17dcd81ed910a1deb67c3cf50f4379610431f",
+   "note": "CRLF line endings are normalised to LF before hashing: the same hash as the case before"
+  },
+  {
+   "op": "templateHash",
+   "args": [
+    {
+     "semantics": "1.0.0-draft",
+     "implements": [],
+     "slots": {}
+    },
+    [
+     {
+      "path": "text/grammar.md",
+      "text": "Café\n"
+     }
+    ]
+   ],
+   "expect": "0d03a5b028f2cdd9a15cfa593358aa2f6ba7a6258ad4c11459b2aff82862cd0f",
+   "note": "text is NFC-normalised before hashing; no utcOffset in the manifest, so none in the hash"
+  },
+  {
+   "op": "templateHash",
+   "args": [
+    {
+     "semantics": "1.0.0-draft",
+     "utcOffset": "+00:00",
+     "implements": [
+      "org.example.b@1.0.0",
+      "org.example.api@1.2.0",
+      "org.example.api@1.0.0"
+     ],
+     "slots": {
+      "latePayment": {
+       "interface": "org.accordproject.latepayment.api@1.2.0",
+       "optional": true
+      }
+     }
+    },
+    [
+     {
+      "path": "text/grammar.md",
+      "text": "# {{title}}\n"
+     },
+     {
+      "path": "model/model.cto",
+      "text": "namespace org.example@1.0.0\n"
+     },
+     {
+      "path": "logic/logic.ts",
+      "text": "export default 1;\n"
+     }
+    ]
+   ],
+   "expect": "42ee37afbf861ab21307baf8de0e2f3cf019e4a0fd145171cce3cf05a8c35da4",
+   "note": "\"implements\" is a set, hashed sorted: its order in the manifest does not matter"
+  }
+ ]
+}

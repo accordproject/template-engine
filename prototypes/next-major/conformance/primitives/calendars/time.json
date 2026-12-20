@@ -1,0 +1,142 @@
+{
+ "suite": "calendars",
+ "semantics": "1.0.0-draft",
+ "recorded": false,
+ "description": "The stdlib's calendar functions on ISO 8601 instants: no time zones, no time-zone database, a day is 24 hours. Written by hand.",
+ "cases": [
+  {
+   "op": "time.addDays",
+   "args": [
+    "2027-01-31T23:59:00.000Z",
+    1
+   ],
+   "expect": "2027-02-01T23:59:00.000Z"
+  },
+  {
+   "op": "time.addDays",
+   "args": [
+    "2028-02-28T12:00:00.000Z",
+    1
+   ],
+   "expect": "2028-02-29T12:00:00.000Z",
+   "note": "a leap day"
+  },
+  {
+   "op": "time.addDays",
+   "args": [
+    "2027-02-28T12:00:00.000Z",
+    1
+   ],
+   "expect": "2027-03-01T12:00:00.000Z"
+  },
+  {
+   "op": "time.addDays",
+   "args": [
+    "2027-03-01T00:00:00.000Z",
+    -1
+   ],
+   "expect": "2027-02-28T00:00:00.000Z"
+  },
+  {
+   "op": "time.addDays",
+   "args": [
+    "2027-03-28T00:30:00.000+01:00",
+    1
+   ],
+   "expect": "2027-03-28T23:30:00.000Z",
+   "note": "an instant with an offset: a day is 24 hours (no daylight saving), and the result is in UTC"
+  },
+  {
+   "op": "time.dateOf",
+   "args": [
+    "2027-01-31T23:59:00.000Z"
+   ],
+   "expect": "2027-01-31"
+  },
+  {
+   "op": "time.monthOf",
+   "args": [
+    "2027-01-31T23:59:00.000Z"
+   ],
+   "expect": "2027-01"
+  },
+  {
+   "op": "time.isLastDayOfMonth",
+   "args": [
+    "2027-02-28T23:59:00.000Z"
+   ],
+   "expect": true
+  },
+  {
+   "op": "time.isLastDayOfMonth",
+   "args": [
+    "2028-02-28T23:59:00.000Z"
+   ],
+   "expect": false,
+   "note": "2028 is a leap year"
+  },
+  {
+   "op": "time.isLastDayOfMonth",
+   "args": [
+    "2028-02-29T00:00:00.000Z"
+   ],
+   "expect": true
+  },
+  {
+   "op": "time.isLastDayOfMonth",
+   "args": [
+    "2027-12-31T00:00:00.000Z"
+   ],
+   "expect": true
+  },
+  {
+   "op": "time.isLastDayOfMonth",
+   "args": [
+    "2027-04-30T10:00:00.000Z"
+   ],
+   "expect": true
+  },
+  {
+   "op": "time.isLastDayOfMonth",
+   "args": [
+    "2027-05-30T10:00:00.000Z"
+   ],
+   "expect": false
+  },
+  {
+   "op": "time.later",
+   "args": [
+    "2027-01-04T09:00:00.000Z",
+    "2027-01-04T09:00:00.001Z"
+   ],
+   "expect": "2027-01-04T09:00:00.001Z",
+   "note": "millisecond precision"
+  },
+  {
+   "op": "time.later",
+   "args": [
+    "2027-01-04T10:00:00.000+01:00",
+    "2027-01-04T09:00:00.000Z"
+   ],
+   "expect": "2027-01-04T10:00:00.000+01:00",
+   "note": "the same instant: the first is returned"
+  },
+  {
+   "op": "time.isBefore",
+   "args": [
+    "2027-01-04T10:00:00.000+01:00",
+    "2027-01-04T09:00:00.001Z"
+   ],
+   "expect": true,
+   "note": "compared as instants, not as strings"
+  },
+  {
+   "op": "time.isBefore",
+   "args": [
+    "2027-01-04T09:00:00.000Z",
+    "2027-01-04T09:00:00.000Z"
+   ],
+   "expect": false
+  }
+ ]
+}

@@ -179,9 +179,13 @@
   "jest": {
     "preset": "ts-jest",
     "testEnvironment": "node",
+    "modulePathIgnorePatterns": [
+      "<rootDir>/prototypes/"
+    ],
     "testPathIgnorePatterns": [
       "<rootDir>/lib/",
       "<rootDir>/e2e/",
+      "<rootDir>/prototypes/",
       "/node_modules/",
       "/scripts"
     ],

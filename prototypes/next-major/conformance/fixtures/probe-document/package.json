@@ -1,0 +1,14 @@
+{
+  "name": "conformance-probe-document",
+  "version": "1.0.0",
+  "description": "Conformance fixture: a document root with one probe clause, for vectors of savepoints, root declines, Faults and timers. Not a product template.",
+  "accordproject": {
+    "runtime": "typescript",
+    "semantics": "1.0.0-draft",
+    "utcOffset": "+05:30",
+    "implements": [],
+    "slots": {
+      "probe": { "interface": "org.conformance.probe.api@1.0.0" }
+    }
+  }
+}

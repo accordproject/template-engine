@@ -1,0 +1,14 @@
+namespace org.accordproject.party@1.0.0
+
+/**
+ * A portable reference to a party, resolvable outside the agreement.
+ * `scheme` names the authority that issued `id`, such as "did", "lei",
+ * "email" or "party" (an id of the deployment's own). Two references name
+ * the same party when both id and scheme are equal. `label` is a name to
+ * display, and never identifies anyone.
+ */
+concept PartyRef {
+  o String id
+  o String scheme
+  o String label optional
+}

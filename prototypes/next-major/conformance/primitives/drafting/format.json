@@ -1,0 +1,146 @@
+{
+ "suite": "drafting",
+ "semantics": "1.0.0-draft",
+ "recorded": false,
+ "description": "Drafting's deterministic parts: date-times written in one fixed offset, canonical markdown text and its hash. Written by hand.",
+ "cases": [
+  {
+   "op": "formatDateTime",
+   "args": [
+    "2027-03-31T23:59:59.000Z",
+    "YYYY-MM-DD[T]HH:mm:ss.SSSZ",
+    "+00:00"
+   ],
+   "expect": "2027-03-31T23:59:59.000+00:00",
+   "note": "the form drafting writes a DateTime in"
+  },
+  {
+   "op": "formatDateTime",
+   "args": [
+    "2027-03-31T23:59:59.000Z",
+    "YYYY-MM-DD[T]HH:mm:ss.SSSZ",
+    "+05:30"
+   ],
+   "expect": "2027-04-01T05:29:59.000+05:30",
+   "note": "the same instant at +05:30: another date"
+  },
+  {
+   "op": "formatDateTime",
+   "args": [
+    "2027-03-31T23:59:59.000Z",
+    "YYYY-MM-DD[T]HH:mm:ss.SSSZ",
+    "-08:00"
+   ],
+   "expect": "2027-03-31T15:59:59.000-08:00"
+  },
+  {
+   "op": "formatDateTime",
+   "args": [
+    "2027-01-04T09:00:00.000Z",
+    "D MMMM YYYY",
+    "+00:00"
+   ],
+   "expect": "4 January 2027",
+   "note": "month names are data of the engine, not of the runtime's locale"
+  },
+  {
+   "op": "formatDateTime",
+   "args": [
+    "2027-01-04T09:00:00.000Z",
+    "dddd, h:mm A",
+    "+05:30"
+   ],
+   "expect": "Monday, 2:30 PM"
+  },
+  {
+   "op": "formatDateTime",
+   "args": [
+    "2027-01-04T09:00:00.000Z",
+    "ddd D MMM YY [at] HH:mm",
+    "+00:00"
+   ],
+   "expect": "Mon 4 Jan 27 at 09:00",
+   "note": "a bracketed literal is written as is"
+  },
+  {
+   "op": "formatDateTime",
+   "args": [
+    "2027-07-01T00:00:00.000Z",
+    "YYYY-MM-DD HH:mm ZZ",
+    "-03:30"
+   ],
+   "expect": "2027-06-30 20:30 -0330",
+   "note": "a fixed offset does not follow daylight saving"
+  },
+  {
+   "op": "formatDateTime",
+   "args": [
+    "2027-01-04T10:00:00.000+01:00",
+    "HH:mm Z",
+    "+00:00"
+   ],
+   "expect": "09:00 +00:00",
+   "note": "an input offset is kept as an instant only, as Concerto does"
+  },
+  {
+   "op": "formatDateTime",
+   "args": [
+    "2027-01-04T09:00:00.000Z",
+    "HH:mm",
+    "+5:30"
+   ],
+   "throws": true,
+   "note": "an offset is ±HH:MM"
+  },
+  {
+   "op": "formatDateTime",
+   "args": [
+    "4 January 2027",
+    "HH:mm",
+    "+00:00"
+   ],
+   "throws": true,
+   "note": "not an ISO 8601 date-time"
+  },
+  {
+   "op": "canonicalText",
+   "args": [
+    "Hello  \r\nWorld\t\n\n\n\nEnd   \n\n"
+   ],
+   "expect": "Hello\nWorld\n\nEnd",
+   "note": "LF line endings, trailing whitespace trimmed, at most one blank line between blocks, none at the end"
+  },
+  {
+   "op": "canonicalText",
+   "args": [
+    "\n\n# Title\n\nCafé"
+   ],
+   "expect": "# Title\n\nCafé",
+   "note": "Unicode NFC; no leading blank lines"
+  },
+  {
+   "op": "canonicalText",
+   "args": [
+    "a\rb"
+   ],
+   "expect": "a\nb",
+   "note": "a lone CR is a line ending"
+  },
+  {
+   "op": "textHash",
+   "args": [
+    "# Probe agreement\n\nSigned at 2027-01-04T14:30:00.000+05:30.\n\nThe probe clause, first."
+   ],
+   "expect": "96b1b7d9adadb9787837f1a8daa6cdfd1d68d67c37ec3a0d3a3105b55f4fece7",
+   "note": "the text hash: SHA-256 over the canonical text's UTF-8 bytes"
+  },
+  {
+   "op": "textHash",
+   "args": [
+    ""
+   ],
+   "expect": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "note": "the text hash: SHA-256 over the canonical text's UTF-8 bytes"
+  }
+ ]
+}

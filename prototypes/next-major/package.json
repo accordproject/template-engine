@@ -1,0 +1,27 @@
+{
+  "name": "template-engine-next",
+  "version": "1.0.0-draft",
+  "private": true,
+  "description": "Prototype of the next major release of the Accord Project template engine",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "compile": "tsx scripts/codegen.ts && tsx samples/copyright-license-agreement-poc/scripts/codegen.mts",
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "conformance": "tsx scripts/conformance.ts",
+    "record": "tsx scripts/record-vectors.ts",
+    "lint:runtime-text": "tsx scripts/lint-runtime-text.ts"
+  },
+  "dependencies": {
+    "@accordproject/concerto-core": "^5.2.1",
+    "@noble/curves": "^1.9.7",
+    "@noble/hashes": "^1.8.0",
+    "typescript": "^5.9.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "tsx": "^4.23.15",
+    "vitest": "^5.0.5"
+  }
+}

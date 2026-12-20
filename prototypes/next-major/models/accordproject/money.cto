@@ -1,0 +1,40 @@
+/*
+ * The published org.accordproject.money@1.0.0
+ * (https://models.accordproject.org/money@1.0.0.cto): the same
+ * declarations, with shorter comments.
+ */
+namespace org.accordproject.money@1.0.0
+
+/** An ISO 4217 alphabetic currency code, such as "USD". */
+scalar CurrencyCode extends String regex=/^[A-Z]{3}$/
+
+/** A floating-point amount, for display and estimates only. Use PreciseAmount for anything exact. */
+concept ApproximateAmount {
+  o Double doubleValue
+  o CurrencyCode currencyCode
+}
+
+/**
+ * A unit of account: its short code within a scheme ("USD" in "iso4217"),
+ * an optional identifier for the exact asset where the code is ambiguous,
+ * and the number of decimal places. The engine wants `scheme` written out,
+ * so that one unit has one canonical form and one hash.
+ */
+concept Unit {
+  o String code
+  o String scheme default="iso4217"
+  o String identifier optional
+  o Integer scale range=[0,]
+}
+
+/** A base-10 integer of any size, as a string with no leading zeros. */
+scalar BigInteger extends String regex=/^(0|-?[1-9][0-9]*)$/
+
+/**
+ * An exact amount: unscaledValue × 10^(−unit.scale). USD 10.50 is "1050"
+ * at scale 2. Arithmetic is on integers, never floats.
+ */
+concept PreciseAmount {
+  o BigInteger unscaledValue
+  o Unit unit
+}
