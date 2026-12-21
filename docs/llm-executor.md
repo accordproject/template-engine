@@ -91,14 +91,14 @@ Multiple responses or events combine with `anyOf` (`resolveUnionSchema`).
 }
 ```
 
-Both are built once in the constructor and held on the instance, so the object reference stays stable across calls.
+On the full-schema path both are built once in the constructor and held on the instance, so the object reference stays stable across calls.
 
 ### Two schema paths
 
 `isStructuredOutputSupported` on the provider config picks the path:
 
 - **`true`** — the full resolved schemas go on the wire, and the provider enforces them.
-- **`false`** — the wire schema is an open envelope, and the resolved request/response/state/event definitions are instead handed to the model as `context.schema` in the prompt. Best-effort, but usable with providers that have no strict mode.
+- **`false`** — no wire JSON Schema is sent (`schema` is omitted), and the resolved request/response/state/event definitions are instead handed to the model as `context.schema` in the prompt, together with the expected response envelope. Best-effort, but usable with providers that have no strict mode.
 
 ## Execution flow
 
