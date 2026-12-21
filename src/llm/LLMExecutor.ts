@@ -230,17 +230,15 @@ function closeObjectSchema(
 }
 
 /**
- * Build the JSON Schema fragment for the contract `state` property: the resolved
- * state definition for full-schema providers, or an open object otherwise.
- * @param full - whether to expand the resolved state definition
+ * Build the JSON Schema fragment for the contract `state` property from the
+ * resolved state definition.
  * @param stateDef - the resolved state schema, or null when unavailable
- * @returns the `state` schema fragment
+ * @returns the `state` schema fragment, or an empty closed object when unavailable
  */
 function buildStateSchema(
-  full: boolean,
   stateDef: Record<string, unknown> | null
 ): Record<string, unknown> {
-  if (full && stateDef) {
+  if (stateDef) {
     return closeObjectSchema(
       withDescription(stateDef, 'The contract state. Must match the Concerto state model.')
     );
@@ -254,16 +252,15 @@ function buildStateSchema(
 }
 
 /**
- * Builds the schema for the `result` property.
- * @param full - whether to expand the resolved response definition
+ * Builds the schema for the `result` property from the resolved response
+ * definition.
  * @param resultDef - the resolved response schema, or null when unavailable
- * @returns the `result` schema fragment
+ * @returns the `result` schema fragment, or an empty closed object when unavailable
  */
 function buildResultSchema(
-  full: boolean,
   resultDef: Record<string, unknown> | null
 ): Record<string, unknown> {
-  if (full && resultDef) {
+  if (resultDef) {
     return closeObjectSchema(
       withDescription(resultDef, 'The response object. Must match the Concerto response model.')
     );
@@ -278,19 +275,17 @@ function buildResultSchema(
 
 /**
  * Build the JSON Schema fragment for a single item of the `events` array: the
- * lone event definition, an `anyOf` across several, or an open object.
- * @param full - whether to expand the resolved event definitions
+ * lone event definition, an `anyOf` across several, or an empty closed object.
  * @param eventDefs - the resolved event schemas, or null when unavailable
  * @returns the event-item schema fragment
  */
 function buildEventItemSchema(
-  full: boolean,
   eventDefs: Record<string, unknown>[] | null
 ): Record<string, unknown> {
-  if (full && eventDefs && eventDefs.length === 1) {
+  if (eventDefs && eventDefs.length === 1) {
     return eventDefs[0];
   }
-  if (full && eventDefs && eventDefs.length > 1) {
+  if (eventDefs && eventDefs.length > 1) {
     // A template may emit more than one kind of event — each array item must
     // match one of them.
     return { anyOf: eventDefs };
@@ -300,13 +295,11 @@ function buildEventItemSchema(
 
 /**
  * Build the full JSON Schema for an `init` response (`{ state }`).
- * @param full - whether to expand the resolved state definition
  * @param stateDef - the resolved state schema, or null when unavailable
  * @param stateless - true when the template carries no custom state
  * @returns the init-response schema
  */
 function buildInitSchema(
-  full: boolean,
   stateDef: Record<string, unknown> | null,
   stateless = false
 ): JsonSchema {
@@ -329,7 +322,7 @@ function buildInitSchema(
   return {
     type: 'object',
     properties: {
-      state: buildStateSchema(full, stateDef),
+      state: buildStateSchema(stateDef),
     },
     required: ['state'],
     additionalProperties: false,
@@ -339,7 +332,6 @@ function buildInitSchema(
 /**
  * Build the full JSON Schema for a `trigger` response (`{ result, events }`,
  * plus `state` for stateful templates).
- * @param full - whether to expand the resolved definitions
  * @param resultDef - the resolved response schema, or null when unavailable
  * @param stateDef - the resolved state schema, or null when unavailable
  * @param eventDefs - the resolved event schemas, or null when unavailable
@@ -347,17 +339,16 @@ function buildInitSchema(
  * @returns the trigger-response schema
  */
 function buildTriggerSchema(
-  full: boolean,
   resultDef: Record<string, unknown> | null,
   stateDef: Record<string, unknown> | null,
   eventDefs: Record<string, unknown>[] | null,
   stateless = false
 ): JsonSchema {
   const properties: Record<string, unknown> = {
-    result: buildResultSchema(full, resultDef),
+    result: buildResultSchema(resultDef),
     events: {
       type: 'array',
-      items: buildEventItemSchema(full, eventDefs),
+      items: buildEventItemSchema(eventDefs),
       description: 'Emitted events.',
     },
   };
@@ -365,7 +356,7 @@ function buildTriggerSchema(
 
   if (!stateless) {
     // Stateful templates must carry their updated state back in the response.
-    properties.state = buildStateSchema(full, stateDef);
+    properties.state = buildStateSchema(stateDef);
     required.push('state');
   }
 
@@ -375,6 +366,30 @@ function buildTriggerSchema(
     required,
     additionalProperties: false,
   };
+}
+
+/**
+ * Instruction appended to the `init` system prompt on the schema-less path,
+ * where no JSON Schema is sent to the provider.
+ * @param stateless - true when the template carries no custom state
+ * @returns the response-envelope instruction
+ */
+function initEnvelopeInstruction(stateless: boolean): string {
+  return stateless
+    ? 'Return only the JSON object {"state": {}}.'
+    : 'Return only a JSON object of the form {"state": <state matching context.schema.state>}.';
+}
+
+/**
+ * Instruction appended to the `trigger` system prompt on the schema-less path,
+ * where no JSON Schema is sent to the provider.
+ * @param stateless - true when the template carries no custom state
+ * @returns the response-envelope instruction
+ */
+function triggerEnvelopeInstruction(stateless: boolean): string {
+  return stateless
+    ? 'Return only a JSON object of the form {"result": <response matching context.schema.response>, "events": [<events matching context.schema.events>]}.'
+    : 'Return only a JSON object of the form {"result": <response matching context.schema.response>, "events": [<events matching context.schema.events>], "state": <updated state matching context.schema.state>}.';
 }
 
 /**
@@ -504,12 +519,13 @@ export class LLMExecutor {
    */
   private readonly stateless: boolean;
 
-  /** Schema instances are per-executor so the object reference is stable for
-   *  Anthropic's 24-hour grammar cache (same object = cache hit).
+  /** Full-schema instances are per-executor so the object reference is stable
+   *  for Anthropic's 24-hour grammar cache (same object = cache hit).
    *  For full-schema providers the defs are derived from the template's own
-   *  ModelManager via tree-shaking — no external schema.json required. */
-  private readonly initSchema: JsonSchema;
-  private readonly triggerSchema: JsonSchema;
+   *  ModelManager via tree-shaking — no external schema.json required.
+   *  Undefined on the schema-less path, where no wire schema is sent. */
+  private readonly initSchema?: JsonSchema;
+  private readonly triggerSchema?: JsonSchema;
   private readonly roots: TemplateRootTypes;
   private readonly promptSchema: Record<string, unknown> | null;
 
@@ -545,12 +561,14 @@ export class LLMExecutor {
     const eventDefs = roots.events.map(fqn => resolveTypeSchema(definitions, fqn));
 
     if (this.fullSchema) {
-      this.initSchema = buildInitSchema(true, stateDef, this.stateless);
-      this.triggerSchema = buildTriggerSchema(true, resultDef, stateDef, eventDefs, this.stateless);
+      this.initSchema = buildInitSchema(stateDef, this.stateless);
+      this.triggerSchema = buildTriggerSchema(resultDef, stateDef, eventDefs, this.stateless);
       this.promptSchema = null;
     } else {
-      this.initSchema = buildInitSchema(false, null, this.stateless);
-      this.triggerSchema = buildTriggerSchema(false, null, null, null, this.stateless);
+      // No wire schema: providers without structured-output support get the
+      // definitions in the prompt instead.
+      this.initSchema = undefined;
+      this.triggerSchema = undefined;
       this.promptSchema = {
         request: requestDef,
         response: resultDef,
@@ -590,13 +608,14 @@ export class LLMExecutor {
   /**
    * Sends a request to the active reasoner with retries.
    * @param messages - the chat messages to send
-   * @param schema - the JSON Schema the response must satisfy
+   * @param schema - the JSON Schema the response must satisfy, when the provider
+   * supports structured output; omitted on the schema-less path
    * @returns the model response content
    * @throws the last error if every attempt fails
    */
   private async ask(
     messages: ChatMessage[],
-    schema: JsonSchema
+    schema?: JsonSchema
   ): Promise<{ content: string }> {
     const retries = this.config.provider.retries ?? 1;
     if (!Number.isSafeInteger(retries) || retries < 0) {
@@ -637,7 +656,7 @@ export class LLMExecutor {
     const timestamp = currentTime ?? new Date().toISOString();
 
     const isStateless = this.stateless;
-    const systemPrompt = isStateless
+    const basePrompt = isStateless
       ? ` You are a generic Accord Project contract runtime executor.
           This template is STATELESS — it carries no persistent state between executions.
 
@@ -654,6 +673,9 @@ export class LLMExecutor {
           Task:
           Compute the initial state of the contract.
           `.trim();
+    const systemPrompt = this.fullSchema
+      ? basePrompt
+      : `${basePrompt}\n\n${initEnvelopeInstruction(isStateless)}`;
 
     const userPrompt = JSON.stringify({
       operation: 'init',
@@ -716,7 +738,7 @@ export class LLMExecutor {
     const timestamp = getRequestTimestamp(request) ?? currentTime ?? new Date().toISOString();
 
     const isStateless = this.stateless;
-    const systemPrompt = isStateless
+    const basePrompt = isStateless
       ? ` You are a generic Accord Project contract runtime executor.
           This template is STATELESS — outputs depend only on the current request and template model.
 
@@ -737,6 +759,9 @@ export class LLMExecutor {
           and return the updated state.
 
           `.trim();
+    const systemPrompt = this.fullSchema
+      ? basePrompt
+      : `${basePrompt}\n\n${triggerEnvelopeInstruction(isStateless)}`;
 
     const userPrompt = JSON.stringify({
       operation: 'trigger',
