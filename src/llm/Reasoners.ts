@@ -148,6 +148,101 @@ function resolveEffort<T extends ReasoningEffort>(
   return effort as T;
 }
 
+interface SignalRequestOptions {
+  signal: AbortSignal;
+}
+
+interface FetchSignalRequestOptions {
+  fetchOptions: {
+    signal: AbortSignal;
+  };
+}
+
+/**
+ * Executes one SDK completion with an optional client-side deadline.
+ * SDK initialization and executor-level retries remain outside this deadline.
+ * @param timeoutMs - completion deadline in milliseconds
+ * @param providerLabel - provider name for timeout errors
+ * @param request - SDK operation accepting a request-scoped signal
+ * @returns the SDK response
+ */
+async function withCompletionDeadline<T>(
+  timeoutMs: number | undefined,
+  providerLabel: string,
+  request: (signal?: AbortSignal) => Promise<T>
+): Promise<T> {
+  if (timeoutMs === undefined) {
+    return request();
+  }
+
+  if (
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs <= 0 ||
+    timeoutMs > 2147483647
+  ) {
+    throw new Error(
+      `${providerLabel} timeoutMs must be a positive integer no greater than 2147483647`
+    );
+  }
+
+  const controller = new AbortController();
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+  const deadline = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      const error = new Error(
+        `${providerLabel} request timed out after ${timeoutMs}ms`
+      );
+      reject(error);
+      controller.abort();
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => request(controller.signal)),
+      deadline,
+    ]);
+  } finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
+/**
+ * Preserves a shorter native timeout when the SDK gives an explicit
+ * fetch signal precedence over its own timeout handling.
+ * The native timeout is supplied by the provider, including its default
+ * where applicable. Negative native values disable that timeout.
+ * @param timeoutMs - shared completion deadline
+ * @param nativeTimeout - configured SDK timeout
+ * @returns the effective deadline
+ */
+function effectiveFetchDeadline(
+  timeoutMs: number | undefined,
+  nativeTimeout: unknown
+): number | undefined {
+  if (
+    timeoutMs === undefined ||
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs <= 0 ||
+    timeoutMs > 2147483647
+  ) {
+    return timeoutMs;
+  }
+
+  if (
+    typeof nativeTimeout === 'number' &&
+    Number.isSafeInteger(nativeTimeout) &&
+    nativeTimeout > 0
+  ) {
+    return Math.min(timeoutMs, nativeTimeout);
+  }
+
+  return timeoutMs;
+}
+
 interface GroqResponseFormat {
   type: 'json_schema';
   json_schema: {
@@ -175,7 +270,7 @@ interface GroqChatCompletionResponse {
 interface GroqClient {
   chat: {
     completions: {
-      create: (args: GroqChatCompletionCreateParams) => Promise<GroqChatCompletionResponse>;
+      create: (args: GroqChatCompletionCreateParams, options?: SignalRequestOptions) => Promise<GroqChatCompletionResponse>;
     };
   };
 }
@@ -235,6 +330,7 @@ export class GroqReasoner extends BaseReasoner {
           apiKey: this.config.apiKey,
           baseURL: this.config.baseUrl,
           ...this.config.clientOptions,
+          timeout: this.config.clientOptions?.timeout ?? this.config.timeoutMs,
         }) as GroqClient;
       })();
     }
@@ -266,19 +362,14 @@ export class GroqReasoner extends BaseReasoner {
     }
 
     const client = await this.getClient();
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutId = setTimeout(
-        () => reject(new Error(`Groq request timed out after ${this.config.timeoutMs}ms`)),
-        this.config.timeoutMs
-      );
-    });
-
     try {
-      const response = await Promise.race([
-        client.chat.completions.create(options),
-        timeoutPromise,
-      ]);
+      const response = await withCompletionDeadline(
+        this.config.timeoutMs,
+        'Groq',
+        signal => signal
+          ? client.chat.completions.create(options, { signal })
+          : client.chat.completions.create(options)
+      );
       const content = response?.choices?.[0]?.message?.content;
       if (!content || typeof content !== 'string') {
         throw new Error('Groq API returned no assistant content');
@@ -289,10 +380,6 @@ export class GroqReasoner extends BaseReasoner {
         throw error;
       }
       throw new Error(`Groq API error: ${String(error)}`);
-    } finally {
-      if (timeoutId) {
-        clearTimeout(timeoutId);
-      }
     }
   }
 }
@@ -331,7 +418,7 @@ interface OpenAIChatCompletionResponse {
 interface OpenAIClient {
   chat: {
     completions: {
-      create: (args: OpenAIChatCompletionCreateParams) => Promise<OpenAIChatCompletionResponse>;
+      create: (args: OpenAIChatCompletionCreateParams, options?: SignalRequestOptions) => Promise<OpenAIChatCompletionResponse>;
     };
   };
 }
@@ -390,6 +477,7 @@ export class OpenAIReasoner extends BaseReasoner {
   private readonly model: string;
   private readonly maxTokens: number;
   private readonly effort?: OpenAIEffort;
+  private readonly timeoutMs?: number;
   private readonly clientOptions: Record<string, unknown>;
   private readonly sdkLoader?: SdkLoader;
 
@@ -405,6 +493,7 @@ export class OpenAIReasoner extends BaseReasoner {
     this.model = config.model;
     this.maxTokens = config.maxTokens ?? 4096;
     this.effort = resolveEffort(config.effort, OPENAI_EFFORT_LEVELS, 'openai');
+    this.timeoutMs = config.timeoutMs;
     this.clientOptions = config.clientOptions ?? {};
   }
 
@@ -442,7 +531,13 @@ export class OpenAIReasoner extends BaseReasoner {
     }
 
     const client = await this.getClient();
-    const response = await client.chat.completions.create(options);
+    const response = await withCompletionDeadline(
+      this.timeoutMs,
+      this.constructor.name,
+      signal => signal
+        ? client.chat.completions.create(options, { signal })
+        : client.chat.completions.create(options)
+    );
 
     const content = response.choices?.[0]?.message?.content;
     if (!content) throw new Error('OpenAIReasoner: no content in response');
@@ -490,7 +585,7 @@ interface AnthropicMessageResponse {
 
 interface AnthropicClient {
   messages: {
-    create: (args: AnthropicMessageCreateParams) => Promise<AnthropicMessageResponse>;
+    create: (args: AnthropicMessageCreateParams, options?: SignalRequestOptions) => Promise<AnthropicMessageResponse>;
   };
 }
 
@@ -504,6 +599,7 @@ export class AnthropicReasoner extends BaseReasoner {
   private readonly maxTokens: number;
   private readonly effort?: AnthropicEffort;
   private readonly thinking: boolean;
+  private readonly timeoutMs?: number;
   private readonly clientOptions: Record<string, unknown>;
   private readonly sdkLoader?: SdkLoader;
 
@@ -521,6 +617,7 @@ export class AnthropicReasoner extends BaseReasoner {
     this.maxTokens = config.maxTokens ?? 16000;
     this.effort = resolveEffort(config.effort, ANTHROPIC_EFFORT_LEVELS, 'anthropic');
     this.thinking = config.thinking ?? true;
+    this.timeoutMs = config.timeoutMs;
     this.clientOptions = config.clientOptions ?? {};
   }
 
@@ -577,7 +674,13 @@ export class AnthropicReasoner extends BaseReasoner {
     }
 
     const client = await this.getClient();
-    const response = await client.messages.create(params);
+    const response = await withCompletionDeadline(
+      this.timeoutMs,
+      'Anthropic',
+      signal => signal
+        ? client.messages.create(params, { signal })
+        : client.messages.create(params)
+    );
 
     if (response.stop_reason === 'refusal') {
       throw new Error('Anthropic refused to produce structured output for this request');
@@ -609,6 +712,7 @@ export class OpenAICompatibleReasoner extends BaseReasoner {
   protected readonly model: string;
   protected readonly maxTokens: number;
   protected readonly baseUrl: string;
+  protected readonly timeoutMs?: number;
   protected readonly clientOptions: Record<string, unknown>;
   protected readonly sdkLoader?: SdkLoader;
   protected readonly providerLabel: string;
@@ -636,6 +740,7 @@ export class OpenAICompatibleReasoner extends BaseReasoner {
     this.model = config.model;
     this.maxTokens = config.maxTokens ?? 4096;
     this.baseUrl = baseUrl;
+    this.timeoutMs = config.timeoutMs;
     this.clientOptions = config.clientOptions ?? {};
   }
 
@@ -669,7 +774,13 @@ export class OpenAICompatibleReasoner extends BaseReasoner {
     }
 
     const client = await this.getClient();
-    const response = await client.chat.completions.create(options);
+    const response = await withCompletionDeadline(
+      this.timeoutMs,
+      this.constructor.name,
+      signal => signal
+        ? client.chat.completions.create(options, { signal })
+        : client.chat.completions.create(options)
+    );
 
     const content = response.choices?.[0]?.message?.content;
     if (!content) throw new Error(`${this.constructor.name}: no content in response`);
@@ -688,7 +799,7 @@ interface OpenRouterClient {
   chat: {
     send: (args: {
       chatRequest: OpenRouterChatRequest;
-    }) => Promise<{ choices?: Array<{ message?: { content?: unknown } }> }>;
+    }, options?: FetchSignalRequestOptions) => Promise<{ choices?: Array<{ message?: { content?: unknown } }> }>;
   };
 }
 
@@ -700,6 +811,7 @@ export class OpenRouterReasoner extends BaseReasoner {
   private readonly apiKey: string;
   private readonly model: string;
   private readonly maxTokens: number;
+  private readonly timeoutMs?: number;
   private readonly clientOptions: Record<string, unknown>;
   private readonly sdkLoader?: SdkLoader;
 
@@ -714,6 +826,7 @@ export class OpenRouterReasoner extends BaseReasoner {
     this.apiKey = config.apiKey;
     this.model = config.model;
     this.maxTokens = config.maxTokens ?? 4096;
+    this.timeoutMs = config.timeoutMs;
     this.clientOptions = config.clientOptions ?? {};
   }
 
@@ -754,7 +867,13 @@ export class OpenRouterReasoner extends BaseReasoner {
     }
 
     const client = await this.getClient();
-    const response = await client.chat.send({ chatRequest });
+    const response = await withCompletionDeadline(
+      effectiveFetchDeadline(this.timeoutMs, this.clientOptions.timeoutMs),
+      'OpenRouter',
+      signal => signal
+        ? client.chat.send({ chatRequest }, { fetchOptions: { signal } })
+        : client.chat.send({ chatRequest })
+    );
 
     const content = response.choices?.[0]?.message?.content;
     if (!content || typeof content !== 'string') {
@@ -811,6 +930,7 @@ export class GoogleReasoner extends BaseReasoner {
   private readonly apiKey: string;
   private readonly model: string;
   private readonly maxTokens: number;
+  private readonly timeoutMs?: number;
   private readonly clientOptions: Record<string, unknown>;
   private readonly sdkLoader?: SdkLoader;
 
@@ -825,6 +945,7 @@ export class GoogleReasoner extends BaseReasoner {
     this.apiKey = config.apiKey;
     this.model = config.model;
     this.maxTokens = config.maxTokens ?? 4096;
+    this.timeoutMs = config.timeoutMs;
     this.clientOptions = config.clientOptions ?? {};
   }
 
@@ -869,11 +990,17 @@ export class GoogleReasoner extends BaseReasoner {
     }
 
     const client = await this.getClient();
-    const response = await client.models.generateContent({
-      model: this.model,
-      contents,
-      config: generationConfig,
-    });
+    const response = await withCompletionDeadline(
+      this.timeoutMs,
+      'Google',
+      signal => client.models.generateContent({
+        model: this.model,
+        contents,
+        config: signal
+          ? { ...generationConfig, abortSignal: signal }
+          : generationConfig,
+      })
+    );
 
     const content = response.text;
     if (!content) throw new Error('GoogleReasoner: no content in response');
@@ -884,7 +1011,8 @@ export class GoogleReasoner extends BaseReasoner {
 interface MistralClient {
   chat: {
     complete: (
-      args: Record<string, unknown>
+      args: Record<string, unknown>,
+      options?: FetchSignalRequestOptions
     ) => Promise<{ choices?: Array<{ message?: { content?: unknown } }> }>;
   };
 }
@@ -897,6 +1025,7 @@ export class MistralReasoner extends BaseReasoner {
   private readonly apiKey: string;
   private readonly model: string;
   private readonly maxTokens: number;
+  private readonly timeoutMs?: number;
   private readonly clientOptions: Record<string, unknown>;
   private readonly sdkLoader?: SdkLoader;
 
@@ -911,6 +1040,7 @@ export class MistralReasoner extends BaseReasoner {
     this.apiKey = config.apiKey;
     this.model = config.model;
     this.maxTokens = config.maxTokens ?? 4096;
+    this.timeoutMs = config.timeoutMs;
     this.clientOptions = config.clientOptions ?? {};
   }
 
@@ -951,7 +1081,16 @@ export class MistralReasoner extends BaseReasoner {
     }
 
     const client = await this.getClient();
-    const response = await client.chat.complete(options);
+    const response = await withCompletionDeadline(
+      effectiveFetchDeadline(
+        this.timeoutMs,
+        this.clientOptions.timeoutMs || 300000
+      ),
+      'Mistral',
+      signal => signal
+        ? client.chat.complete(options, { fetchOptions: { signal } })
+        : client.chat.complete(options)
+    );
 
     const content = response.choices?.[0]?.message?.content;
     if (!content || typeof content !== 'string') {
