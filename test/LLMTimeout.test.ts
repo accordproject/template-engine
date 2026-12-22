@@ -864,3 +864,121 @@ describe('Native SDK timeout precedence', () => {
         }
     );
 });
+
+
+describe('Groq native timeout configuration', () => {
+    beforeEach(() => {
+        jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+        jest.clearAllTimers();
+        jest.useRealTimers();
+    });
+
+    const cases: Array<{
+        name: string;
+        shared?: number;
+        options?: Record<string, unknown>;
+        expected: number;
+    }> = [
+        {
+            name: 'default deadline',
+            expected: 60000,
+        },
+        {
+            name: 'extended shared deadline',
+            shared: 120000,
+            expected: 120000,
+        },
+        {
+            name: 'short shared deadline',
+            shared: 3000,
+            expected: 3000,
+        },
+        {
+            name: 'explicit shorter native timeout',
+            shared: 120000,
+            options: { timeout: 30000 },
+            expected: 30000,
+        },
+        {
+            name: 'explicit longer native timeout',
+            shared: 3000,
+            options: { timeout: 15000 },
+            expected: 15000,
+        },
+        {
+            name: 'undefined native timeout',
+            shared: 120000,
+            options: { timeout: undefined },
+            expected: 120000,
+        },
+        {
+            name: 'null native timeout',
+            shared: 120000,
+            options: { timeout: null },
+            expected: 120000,
+        },
+        {
+            name: 'unrelated client options',
+            shared: 120000,
+            options: { maxRetries: 0 },
+            expected: 120000,
+        },
+        {
+            name: 'explicit native timeout with default deadline',
+            options: { timeout: 90000 },
+            expected: 90000,
+        },
+    ];
+
+    test.each(cases)(
+        '$name',
+        async ({ shared, options, expected }) => {
+            const h = createHarness(
+                'groq',
+                shared,
+                options
+            );
+
+            const completion = observe(
+                h.reasoner.complete(MESSAGES)
+            );
+
+            try {
+                await jest.advanceTimersByTimeAsync(0);
+
+                expect(h.constructed).toHaveBeenCalledTimes(1);
+
+                expect(h.constructed).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        timeout: expected,
+                    })
+                );
+
+                if (options?.maxRetries !== undefined) {
+                    expect(h.constructed).toHaveBeenCalledWith(
+                        expect.objectContaining({
+                            maxRetries: options.maxRetries,
+                        })
+                    );
+                }
+
+                expect(h.pending).toHaveLength(1);
+
+                h.pending[0].resolve();
+
+                expect((await completion).status).toBe(
+                    'fulfilled'
+                );
+
+                expect(jest.getTimerCount()).toBe(0);
+            } finally {
+                h.pending.forEach(item => item.resolve());
+                await jest.advanceTimersByTimeAsync(0);
+                await completion;
+            }
+        }
+    );
+});

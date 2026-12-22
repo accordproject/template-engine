@@ -330,6 +330,7 @@ export class GroqReasoner extends BaseReasoner {
           apiKey: this.config.apiKey,
           baseURL: this.config.baseUrl,
           ...this.config.clientOptions,
+          timeout: this.config.clientOptions?.timeout ?? this.config.timeoutMs,
         }) as GroqClient;
       })();
     }
