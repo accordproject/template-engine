@@ -45,9 +45,12 @@ function mainRegion(language:string) : string|undefined {
  * An exact match wins. A locale that to-words does not support, such as
  * fr-CA, falls back to the supported locale for the same language in the
  * language's main region, and to the first supported locale for the language
- * when there is none. Anything else keeps the default.
+ * when there is none. A language to-words has no locale for, such as de or ja,
+ * throws instead of drafting in the default locale, so an unsupported locale
+ * never produces words in a language the caller did not ask for.
  * @param {string} [locale] the generation locale, e.g. en-US
  * @returns {string} a locale code that to-words supports
+ * @throws {Error} when to-words has no locale for the language of the locale
  */
 export function resolveNumberWordsLocale(locale?:string) : string {
     if (!locale) {
@@ -61,7 +64,9 @@ export function resolveNumberWordsLocale(locale?:string) : string {
         (supported) => supported.split('-')[0].toLowerCase() === language
     );
     if (sameLanguage.length === 0) {
-        return DefaultNumberWordsLocale;
+        throw new Error(
+            `Unsupported number words locale '${locale}': to-words has no locale for the language '${language}'. Supported locales are: ${supportedLocales.join(', ')}.`
+        );
     }
     const region = mainRegion(language);
     if (region) {

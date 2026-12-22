@@ -15,6 +15,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { ModelManager } from '@accordproject/concerto-core';
+import { LOCALES } from 'to-words';
 import { TemplateMarkTransformer } from '@accordproject/markdown-template';
 import { TemplateMarkInterpreter } from '../src';
 
@@ -112,6 +113,38 @@ describe('number words locale', () => {
 
     test('falls back to the language when the exact locale is unsupported', async () => {
         expect(await draft('count', 'fr-CA')).toBe('Un Million');
+    });
+
+    test('throws for a language the library has no locale for', async () => {
+        await expect(draft('count', 'de-DE')).rejects.toThrow(
+            /Unsupported number words locale 'de-DE'/
+        );
+        await expect(draft('count', 'ja-JP')).rejects.toThrow(
+            /Unsupported number words locale 'ja-JP'/
+        );
+    });
+
+    test('throws for a regional variant of an unsupported language', async () => {
+        await expect(draft('count', 'de')).rejects.toThrow(/Unsupported number words locale 'de'/);
+        await expect(draft('count', 'ja-JP', SMALL)).rejects.toThrow(
+            /Unsupported number words locale 'ja-JP'/
+        );
+    });
+
+    test('still drafts when no locale is supplied, and for a supported variant', async () => {
+        expect(await draft('count')).toBe('Ten Lakh');
+        expect(await draft('count', 'fr-CA')).toBe('Un Million');
+        expect(await draft('count', 'en-AU')).toBe('One Million');
+    });
+
+    test('supports every locale the library lists', async () => {
+        const locales = Object.keys(LOCALES);
+        expect(locales.length).toBeGreaterThan(20);
+        for (const locale of locales) {
+            const words = await draft('count', locale);
+            expect(words.length).toBeGreaterThan(0);
+            expect(words).not.toMatch(/Unsupported/);
+        }
     });
 
     test('falls back to the main region of the language, not its first variant', async () => {
