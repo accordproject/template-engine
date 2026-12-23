@@ -23,7 +23,8 @@
     "tsc-template": "tsc --strict --target ESNext --moduleResolution node --esModuleInterop ./output/full/usercode.ts",
     "minify": "terser ./output/full/usercode.js --compress ecma=2020 --output ./output/full/usercode-min.js",
     "prepublishOnly": "npm run build:dist",
-    "pretest": "npm-run-all licchk lint build",
+    "pretest": "npm-run-all licchk lint build typecheck",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "lint": "eslint .",
     "licchk": "license-check-and-add",
     "test": "node --experimental-vm-modules node_modules/jest-cli/bin/jest.js --coverage --coverageReporters=text-summary",
@@ -177,7 +178,14 @@
     }
   },
   "jest": {
-    "preset": "ts-jest",
+    "transform": {
+      "^.+\\.tsx?$": [
+        "ts-jest",
+        {
+          "tsconfig": "tsconfig.test.json"
+        }
+      ]
+    },
     "testEnvironment": "node",
     "testPathIgnorePatterns": [
       "<rootDir>/lib/",
