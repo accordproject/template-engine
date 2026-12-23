@@ -180,7 +180,7 @@ describe('formula prelude execution', () => {
         const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate({ content: '{{% message() %}}' }, modelManager, 'contract');
         const agreement = await new TemplateMarkInterpreter(modelManager, {}, 'test@1.0.0.TemplateData', userLogic)
             .generate(templateMark, { $class: 'test@1.0.0.TemplateData', name: 'World' });
-        expect(agreement.nodes[0].nodes[0].nodes[0].value).toBe(JSON.stringify(message));
+        expect(agreement.nodes[0].nodes[0].nodes[0].value).toBe(message);
     });
 });
 

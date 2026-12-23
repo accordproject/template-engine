@@ -503,14 +503,19 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                         // required `value` field unset and fail downstream validation.
                         throw new Error(`Formula '${context.name}' did not return a value. Formulas must be an expression or use 'return' to produce a value.`);
                     }
-                    else if (result === null) {
-                        context.value = '<null>';
-                    }
-                    else if (typeof result === 'string') {
-                        context.value = result;
-                    }
                     else {
-                        context.value = JSON.stringify(result);
+                        // evaluateUserCode stores each result as JSON text, so parse it
+                        // back to draft a string without its quotes (#267)
+                        const value = JSON.parse(result);
+                        if (value === null) {
+                            context.value = '<null>';
+                        }
+                        else if (typeof value === 'string') {
+                            context.value = value;
+                        }
+                        else {
+                            context.value = result;
+                        }
                     }
                     delete context.code;
                 }

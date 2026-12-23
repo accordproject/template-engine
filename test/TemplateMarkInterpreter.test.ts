@@ -533,6 +533,56 @@ concept TemplateData {
         });
     });
 
+    // Regression for https://github.com/accordproject/template-engine/issues/267.
+    describe('formula results', () => {
+        const MODEL = `namespace formula@1.0.0
+@template
+concept TemplateData {
+    o Double rent
+    o Integer months
+}`;
+        const DATA = { $class: 'formula@1.0.0.TemplateData', rent: 1250, months: 2 };
+
+        async function formulaValue(code: string): Promise<string> {
+            const modelManager = new ModelManager();
+            modelManager.addCTOModel(MODEL);
+            const engine = new TemplateMarkInterpreter(modelManager, {});
+            const templateMarkDom = new TemplateMarkTransformer().fromMarkdownTemplate(
+                { content: `Total: {{% ${code} %}}` }, modelManager, 'clause', { verbose: false });
+            const ciceroMark = await engine.generate(templateMarkDom, DATA, { now: '2023-03-17T00:00:00.000Z' });
+            const values: string[] = [];
+            (function walk(n: any) {
+                if (!n) return;
+                if (n.$class === 'org.accordproject.ciceromark@0.6.0.Formula') values.push(n.value);
+                if (Array.isArray(n.nodes)) n.nodes.forEach(walk);
+            })(ciceroMark.toJSON());
+            expect(values).toHaveLength(1);
+            return values[0];
+        }
+
+        test('a string result is drafted without quotes', async () => {
+            expect(await formulaValue('return (rent * months).toFixed(2)')).toBe('2500.00');
+        });
+
+        test('an empty string result is drafted as an empty string', async () => {
+            expect(await formulaValue('return ""')).toBe('');
+        });
+
+        test('a string result that contains quotes keeps them', async () => {
+            expect(await formulaValue('return \'the "Tenant"\'')).toBe('the "Tenant"');
+        });
+
+        test('a null result is drafted as <null>', async () => {
+            expect(await formulaValue('return null')).toBe('<null>');
+        });
+
+        test('number, boolean and object results are drafted as JSON', async () => {
+            expect(await formulaValue('return rent * months')).toBe('2500');
+            expect(await formulaValue('return months > 1')).toBe('true');
+            expect(await formulaValue('return { rent }')).toBe('{"rent":1250}');
+        });
+    });
+
     // Regression for https://github.com/accordproject/template-engine/issues/233.
     // checkTypes() validates the input TemplateMark, so its error must not use the
     // "Generated invalid agreement" wording that belongs to validateCiceroMark().
