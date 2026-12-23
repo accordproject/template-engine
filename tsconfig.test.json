@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "isolatedModules": true
+  },
+  "include": ["src/**/*", "test/**/*.test.ts"],
+  "exclude": ["node_modules", "test/archives"]
+}
