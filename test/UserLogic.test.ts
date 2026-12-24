@@ -184,6 +184,45 @@ describe('formula prelude execution', () => {
     });
 });
 
+describe('logic.ts names that are also template fields', () => {
+    const MODEL = 'namespace test@1.0.0\n@template\nconcept TemplateData { o String name o Double rate }';
+    const DATA = { $class: 'test@1.0.0.TemplateData', name: 'World', rate: 2 };
+
+    // drafts a formula with the given logic.ts and returns its value
+    const draftFormula = async (source: string, formula: string, options = {}) => {
+        const modelManager = new ModelManager();
+        modelManager.addCTOModel(MODEL);
+        const compiler = new TypeScriptToJavaScriptCompiler(modelManager, 'test@1.0.0.TemplateData');
+        await compiler.initialize();
+        const compiled = compiler.compile(source);
+        expect(compiled.errors).toEqual([]);
+        const userLogic = await toCompiledUserLogic(source, compiled.code!);
+        const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate({ content: `{{% ${formula} %}}` }, modelManager, 'contract');
+        const agreement = await new TemplateMarkInterpreter(modelManager, {}, 'test@1.0.0.TemplateData', userLogic)
+            .generate(templateMark, DATA, options);
+        return JSON.parse(agreement.nodes[0].nodes[0].nodes[0].value);
+    };
+
+    const LOGIC = 'export const rate = 0.5;\nexport function scaled(x: number): number { return x * rate; }';
+
+    test('a helper keeps its own binding', async () => {
+        expect(await draftFormula(LOGIC, 'scaled(10)')).toBe(5);
+    });
+
+    test('the formula sees the template field', async () => {
+        expect(await draftFormula(LOGIC, 'scaled(rate)')).toBe(1);
+    });
+
+    test('a logic.ts name that is also a formula global', async () => {
+        const source = 'export const locale = "fr-FR";\nexport function greet(): string { return "hi " + locale; }';
+        expect(await draftFormula(source, 'greet()')).toBe('hi fr-FR');
+    });
+
+    test('in child process evaluation', async () => {
+        expect(await draftFormula(LOGIC, 'scaled(rate)', { childProcessJavaScriptEvaluation: true })).toBe(1);
+    });
+});
+
 describe('JSDoc preservation and formula defaults', () => {
     const documentation = `/**
  * @example import example from "example";
