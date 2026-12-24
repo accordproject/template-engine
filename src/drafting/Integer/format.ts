@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 
-import {ToWords} from 'to-words';
 import { NumberDraftFormat } from '../DraftFormat';
+import { getNumberWordsConverter } from '../numberWords';
 
 /**
  * Creates a drafter for Integer
@@ -28,13 +28,12 @@ export function draftInteger(value:number) : string {
  * Creates a drafter for a formatted Integer
  * @param {number} value - the Integer
  * @param {NumberDraftFormat} format - the format
+ * @param {string} [locale] - the locale used to draft the number as words
  * @returns {string} formatted integer value as string
  */
-export function draftIntegerFormat(value:number,format:NumberDraftFormat) : string {
+export function draftIntegerFormat(value:number,format:NumberDraftFormat,locale?:string) : string {
     if (format === 'text') {
-        const converter:ToWords = new ToWords();
-        const res:string=converter.convert(value);
-        return res;
+        return getNumberWordsConverter(locale).convert(value);
     } else {
         return format.replace(/0(.)0/gi, function(_a,sep1){
             const vs = value.toFixed(0);
