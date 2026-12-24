@@ -20,7 +20,7 @@ concept PreciseAmount {
 ```
 
 The value is `unscaledValue × 10^-scale`. USD 1234.50 is
-`{ "unscaledValue": "123450", "unit": { "code": "USD", "scale": 2 } }`.
+`{ "unscaledValue": "123450", "unit": { "code": "USD", "scheme": "iso4217", "scale": 2 } }`.
 
 ## Canonical form
 
@@ -39,6 +39,10 @@ Two amounts combine only if their units have the same `code`, `scheme`, `identif
 and `scale`. Anything else is a `UNIT_MISMATCH` error, including the same code with a
 different scheme or token identifier. Converting between currencies takes a rate, which
 is a fact from the host, not something the arithmetic guesses.
+
+Write the scheme out, in lower case. The model's default is `iso4217`, and Concerto adds
+it when it validates an amount. An amount built in logic without a scheme, or with
+`ISO4217`, has a different unit from the validated amounts it is combined with.
 
 ## Rounding
 
@@ -79,6 +83,9 @@ The modes are Java's `BigDecimal` modes, which most languages also have:
 the parts with the largest remainders, with ties going to the earlier part. USD 100.00
 split three ways is 33.34, 33.33 and 33.33. Factors, divisors and weights are decimal
 strings matching `^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`, never `number`s.
+
+Commas are rejected, not ignored. `12,50` is 12.50 in much of the world, and dropping the
+comma would make it 1250.
 
 Every failure is a `PreciseAmountError` with a `code`: `INVALID_AMOUNT`, `UNIT_MISMATCH`,
 `ROUNDING_NECESSARY` or `DIVISION_BY_ZERO`. Thrown from template logic, it ends the step

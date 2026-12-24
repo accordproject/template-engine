@@ -31,7 +31,7 @@ export type PreciseAmountUnit = {
     $class?: string;
     /** For example `USD`, `JPY` or `ETH`. */
     code: string;
-    /** For example `ISO4217`, when the code needs one to be unambiguous. */
+    /** For example `iso4217`, when the code needs one to be unambiguous. */
     scheme?: string;
     /** For example a token contract address. */
     identifier?: string;
