@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import type { Node } from 'typescript';
+import type { BindingName, Node } from 'typescript';
 import { ModelManager } from '@accordproject/concerto-core';
 import { TypeScriptToJavaScriptCompiler } from './TypeScriptToJavaScriptCompiler';
 
@@ -143,9 +143,11 @@ export async function stripModuleSyntax(js: string): Promise<string> {
 }
 
 /**
- * Returns the names of the top-level runtime values (functions, classes and
- * const/let/var bindings) declared by a TypeScript source file. Ambient
- * (`declare`) declarations and type-only declarations are ignored.
+ * Returns the names of the top-level runtime values (functions, classes, enums
+ * and const/let/var bindings, including every name bound by a destructuring
+ * pattern) declared by a TypeScript source file. Ambient (`declare`)
+ * declarations, `const enum` declarations (which the compiler removes) and
+ * type-only declarations are ignored.
  * @param {string} source the TypeScript source
  * @returns {Promise<string[]>} the declared names
  */
@@ -153,6 +155,17 @@ export async function extractTopLevelSymbols(source: string): Promise<string[]> 
     const ts = await loadTypeScript();
     const sourceFile = ts.createSourceFile('logic.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     const names = new Set<string>();
+    const addBindingNames = (name: BindingName) => {
+        if (ts.isIdentifier(name)) {
+            names.add(name.text);
+            return;
+        }
+        for (const element of name.elements) {
+            if (!ts.isOmittedExpression(element)) {
+                addBindingNames(element.name);
+            }
+        }
+    };
     for (const statement of sourceFile.statements) {
         const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined;
         if (modifiers?.some(m => m.kind === ts.SyntaxKind.DeclareKeyword)) {
@@ -161,11 +174,14 @@ export async function extractTopLevelSymbols(source: string): Promise<string[]> 
         if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name) {
             names.add(statement.name.text);
         }
+        else if (ts.isEnumDeclaration(statement)) {
+            if (!modifiers?.some(m => m.kind === ts.SyntaxKind.ConstKeyword)) {
+                names.add(statement.name.text);
+            }
+        }
         else if (ts.isVariableStatement(statement)) {
             for (const declaration of statement.declarationList.declarations) {
-                if (ts.isIdentifier(declaration.name)) {
-                    names.add(declaration.name.text);
-                }
+                addBindingNames(declaration.name);
             }
         }
     }
