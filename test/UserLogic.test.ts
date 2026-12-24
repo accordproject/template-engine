@@ -35,7 +35,22 @@ class Logic {
 }
 export default Logic;
 `);
-        expect(symbols.sort()).toEqual(['Logic', 'OTHER', 'RATE', 'helper']);
+        expect(symbols.sort()).toEqual(['Logic', 'OTHER', 'RATE', 'destructured', 'helper']);
+    });
+
+    test('should extract enums and every name bound by a destructuring pattern (#291)', async () => {
+        const symbols = await extractTopLevelSymbols(`
+enum Multiplier { Low = 2, High = 3 }
+export enum Exported { A }
+const enum Erased { B = 1 }
+declare enum Ambient { C }
+const { rate, nested: { fee }, renamed: alias, withDefault = 1, ...rest } = settings;
+const [first, , third, [deep], ...others] = list;
+`);
+        // const enums are removed by the TypeScript compiler, so they are not runtime values
+        expect(symbols.sort()).toEqual([
+            'Exported', 'Multiplier', 'alias', 'deep', 'fee', 'first', 'others', 'rate', 'rest', 'third', 'withDefault',
+        ]);
     });
 
     test('should strip module syntax', async () => {
@@ -181,6 +196,28 @@ describe('formula prelude execution', () => {
         const agreement = await new TemplateMarkInterpreter(modelManager, {}, 'test@1.0.0.TemplateData', userLogic)
             .generate(templateMark, { $class: 'test@1.0.0.TemplateData', name: 'World' });
         expect(agreement.nodes[0].nodes[0].nodes[0].value).toBe(JSON.stringify(message));
+    });
+
+    test('lets formulas use enums and destructured constants declared in logic.ts (#291)', async () => {
+        const modelManager = new ModelManager();
+        modelManager.addCTOModel('namespace test@1.0.0\n@template\nconcept TemplateData { o Double amount }');
+        const source = 'enum Multiplier { Low = 2, High = 3 }\n' +
+            'const { fee } = { fee: 4 };\n' +
+            'export default class ActualLogic extends TemplateLogic<TemplateData> {\n' +
+            '    async trigger(): Promise<never> { throw new Error("unused"); }\n}';
+        const compiler = new TypeScriptToJavaScriptCompiler(modelManager, 'test@1.0.0.TemplateData');
+        await compiler.initialize();
+        const result = compiler.compile(source);
+        expect(result.errors).toEqual([]);
+        const userLogic = await toCompiledUserLogic(source, result.code!);
+
+        const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate(
+            { content: '{{% Multiplier.High * amount %}} and {{% fee * amount %}}' }, modelManager, 'contract');
+        const agreement = await new TemplateMarkInterpreter(modelManager, {}, 'test@1.0.0.TemplateData', userLogic)
+            .generate(templateMark, { $class: 'test@1.0.0.TemplateData', amount: 10.5 });
+        const paragraph = agreement.nodes[0].nodes[0];
+        expect(paragraph.nodes[0].value).toBe('31.5');
+        expect(paragraph.nodes[2].value).toBe('42');
     });
 });
 
