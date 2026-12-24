@@ -40,14 +40,30 @@ function mainRegion(language:string) : string|undefined {
 }
 
 /**
+ * Normalises the case of a locale so case variants such as en-in resolve to
+ * the same to-words locale as en-IN. A locale Intl.Locale rejects is returned
+ * unchanged, so the existing fallback and unsupported-locale error handle it.
+ * @param {string} locale a locale code, e.g. en-in
+ * @returns {string} the canonical locale code, e.g. en-IN
+ */
+function normalizeLocale(locale:string) : string {
+    try {
+        return new Intl.Locale(locale).toString();
+    } catch {
+        return locale;
+    }
+}
+
+/**
  * Picks the to-words locale used to draft a number as words.
  *
- * An exact match wins. A locale that to-words does not support, such as
- * fr-CA, falls back to the supported locale for the same language in the
- * language's main region, and to the first supported locale for the language
- * when there is none. A language to-words has no locale for, such as de or ja,
- * throws instead of drafting in the default locale, so an unsupported locale
- * never produces words in a language the caller did not ask for.
+ * An exact match wins, ignoring case, so en-in resolves like en-IN. A locale
+ * that to-words does not support, such as fr-CA, falls back to the supported
+ * locale for the same language in the language's main region, and to the first
+ * supported locale for the language when there is none. A language to-words has
+ * no locale for, such as de or ja, throws instead of drafting in the default
+ * locale, so an unsupported locale never produces words in a language the
+ * caller did not ask for.
  * @param {string} [locale] the generation locale, e.g. en-US
  * @returns {string} a locale code that to-words supports
  * @throws {Error} when to-words has no locale for the language of the locale
@@ -56,10 +72,11 @@ export function resolveNumberWordsLocale(locale?:string) : string {
     if (!locale) {
         return DefaultNumberWordsLocale;
     }
-    if (supportedLocales.includes(locale)) {
-        return locale;
+    const normalized = normalizeLocale(locale);
+    if (supportedLocales.includes(normalized)) {
+        return normalized;
     }
-    const language = locale.split(/[-_]/)[0].toLowerCase();
+    const language = normalized.split(/[-_]/)[0].toLowerCase();
     const sameLanguage = supportedLocales.filter(
         (supported) => supported.split('-')[0].toLowerCase() === language
     );

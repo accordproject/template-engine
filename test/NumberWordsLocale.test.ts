@@ -111,6 +111,22 @@ describe('number words locale', () => {
         expect(await draft('count', 'fr-FR')).toBe('Un Million');
     });
 
+    test('matches locales regardless of case', async () => {
+        expect(await draft('count', 'en-in')).toBe('Ten Lakh');
+        expect(await draft('count', 'EN-IN')).toBe('Ten Lakh');
+        expect(await draft('count', 'En-In')).toBe('Ten Lakh');
+        expect(await draft('count', 'fr-be', SMALL)).toBe('Septante');
+        expect(await draft('count', 'FR-BE', SMALL)).toBe('Septante');
+        // an unsupported locale still falls back through its language
+        expect(await draft('count', 'fr-ca', SMALL)).toBe('Soixante-dix');
+    });
+
+    test('throws the unsupported locale error for a malformed locale', async () => {
+        await expect(draft('count', 'not a locale')).rejects.toThrow(
+            /Unsupported number words locale 'not a locale'/
+        );
+    });
+
     test('falls back to the language when the exact locale is unsupported', async () => {
         expect(await draft('count', 'fr-CA')).toBe('Un Million');
     });
