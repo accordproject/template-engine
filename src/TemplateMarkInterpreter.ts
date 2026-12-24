@@ -118,7 +118,8 @@ async function evaluateJavaScript(clauseLibrary: object, data: TemplateData, fn:
     if (expression.trim().length === 0) {
         throw new Error('Empty expression');
     }
-    const codeWithPrelude = usesUserLogic(expression, userLogic) ? `${userLogic?.prelude}\n${expression}` : expression;
+    // the expression goes in its own block, so its template fields can shadow logic.ts names
+    const codeWithPrelude = usesUserLogic(expression, userLogic) ? `${userLogic?.prelude}\n{\n${expression}\n}` : expression;
     try {
         const request = { code: codeWithPrelude, argumentNames: functionArgNames, arguments: functionArgValues };
         if (options?.childProcessJavaScriptEvaluation) {
