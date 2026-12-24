@@ -94,6 +94,119 @@ export function resolveLogicEntryPoint(identifiers: string[]): string {
 }
 
 /**
+ * Determines whether a value is a plain configuration container.
+ * SDK-specific objects and functions retain their identity.
+ * @param value - configuration value
+ * @returns whether the value is a plain object or array
+ */
+function isConfigContainer(value: unknown): value is object {
+    if (value === null || typeof value !== 'object') {
+        return false;
+    }
+
+    const prototype = Object.getPrototypeOf(value);
+    return Array.isArray(value) ||
+        prototype === Object.prototype ||
+        prototype === null;
+}
+
+/**
+ * Copies configuration containers while preserving opaque SDK values.
+ * @param value - configuration value
+ * @param seen - previously copied containers
+ * @returns configuration snapshot
+ */
+function snapshotConfig<T>(
+    value: T,
+    seen = new WeakMap<object, object>()
+): T {
+    if (!isConfigContainer(value)) {
+        return value;
+    }
+
+    const existing = seen.get(value);
+    if (existing) {
+        return existing as T;
+    }
+
+    const copy: object = Array.isArray(value)
+        ? new Array(value.length)
+        : Object.create(Object.getPrototypeOf(value));
+
+    seen.set(value, copy);
+
+    for (const key of Reflect.ownKeys(value)) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key);
+
+        if (descriptor && descriptor.enumerable) {
+            Object.defineProperty(copy, key, {
+                value: snapshotConfig(Reflect.get(value, key), seen),
+                enumerable: true,
+                configurable: true,
+                writable: true,
+            });
+        }
+    }
+
+    return copy as T;
+}
+
+/**
+ * Compares configuration snapshots without serializing SDK values.
+ * @param left - first configuration value
+ * @param right - second configuration value
+ * @param seen - previously compared left containers
+ * @param reverse - previously compared right containers
+ * @returns whether the configuration values match
+ */
+function sameConfig(
+    left: unknown,
+    right: unknown,
+    seen = new WeakMap<object, object>(),
+    reverse = new WeakMap<object, object>()
+): boolean {
+    if (!isConfigContainer(left) || !isConfigContainer(right)) {
+        return Object.is(left, right);
+    }
+
+    if (Object.getPrototypeOf(left) !== Object.getPrototypeOf(right)) {
+        return false;
+    }
+
+    if (Array.isArray(left) && Array.isArray(right) &&
+        left.length !== right.length) {
+        return false;
+    }
+
+    if (seen.has(left) || reverse.has(right)) {
+        return seen.get(left) === right &&
+            reverse.get(right) === left;
+    }
+
+    seen.set(left, right);
+    reverse.set(right, left);
+
+    const leftKeys = Reflect.ownKeys(left).filter(
+        key => Object.prototype.propertyIsEnumerable.call(left, key)
+    );
+
+    const rightKeys = Reflect.ownKeys(right).filter(
+        key => Object.prototype.propertyIsEnumerable.call(right, key)
+    );
+
+    return leftKeys.length === rightKeys.length &&
+        leftKeys.every(key =>
+            rightKeys.includes(key) &&
+            sameConfig(
+                Reflect.get(left, key),
+                Reflect.get(right, key),
+                seen,
+                reverse
+            )
+        );
+}
+
+/**
  * A template archive processor: can draft content using the
  * templatemark for the archive and trigger the logic of the archive
  */
@@ -104,7 +217,13 @@ export class TemplateArchiveProcessor {
     /** Cache of compiled logic, keyed by script identifier. */
     private compiledLogicCache?: Record<string, TwoSlashReturn>;
 
-    /** Optional LLM fallback configuration. */
+    /**
+     * Optional LLM fallback configuration.
+     * Changes are detected when acquiring an LLM executor.
+     * Plain configuration objects and arrays are snapshotted.
+     * Functions and opaque SDK objects are compared by identity;
+     * their internal mutations are not tracked.
+     */
     llmConfig?: LLMExecutorConfig;
 
     /** Optional LLM SDK loaders, for bundled environments. */
@@ -112,6 +231,9 @@ export class TemplateArchiveProcessor {
 
     /** Lazily-created LLM executor reused across debug/init/trigger calls. */
     private llmExecutor?: LLMExecutor;
+
+    /** Configuration used to construct the cached executor. */
+    private llmExecutorConfig?: LLMExecutorConfig;
 
     /**
      * Creates a template archive processor
@@ -403,9 +525,19 @@ export class TemplateArchiveProcessor {
         if (!this.llmConfig) {
             throw new Error('LLM fallback requested but llmConfig is missing');
         }
-        if (!this.llmExecutor) {
-            this.llmExecutor = new LLMExecutor(this.template, this.llmConfig, this.sdkLoaders);
+        if (!this.llmExecutor ||
+            !sameConfig(this.llmExecutorConfig, this.llmConfig)) {
+            const config = snapshotConfig(this.llmConfig);
+            const executor = new LLMExecutor(
+                this.template,
+                snapshotConfig(config),
+                this.sdkLoaders
+            );
+
+            this.llmExecutor = executor;
+            this.llmExecutorConfig = config;
         }
+
         return this.llmExecutor;
     }
 
