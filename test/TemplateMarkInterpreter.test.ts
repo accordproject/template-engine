@@ -560,4 +560,42 @@ concept TemplateData {
         expect(err.message).toContain('Invalid TemplateMark');
         expect(err.message).not.toContain('Generated invalid agreement');
     });
+
+    describe('template data type', () => {
+        const NS = 'test@1.0.0';
+        const MODEL = `namespace ${NS}
+@template
+concept TemplateData {
+    o String name
+}
+concept Special extends TemplateData {
+    o String extra
+}
+concept Other {
+    o String name
+}`;
+
+        // drafts "Hello {{name}}" with the given data and returns the text
+        const draft = async (data: Record<string, unknown>) => {
+            const modelManager = new ModelManager();
+            modelManager.addCTOModel(MODEL);
+            const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate({ content: 'Hello {{name}}' }, modelManager, 'contract');
+            const agreement = await new TemplateMarkInterpreter(modelManager, {}).generate(templateMark, data);
+            const markdown = await transform(agreement.toJSON(), 'ciceromark', ['ciceromark_unquoted', 'markdown'], null, {});
+            return markdown.trim();
+        };
+
+        test('accepts the template model', async () => {
+            expect(await draft({ $class: `${NS}.TemplateData`, name: 'base' })).toBe('Hello base');
+        });
+
+        test('accepts a subtype of the template model', async () => {
+            expect(await draft({ $class: `${NS}.Special`, name: 'sub', extra: 'x' })).toBe('Hello sub');
+        });
+
+        test('rejects a type that is not the template model or a subtype', async () => {
+            await expect(draft({ $class: `${NS}.Other`, name: 'other' }))
+                .rejects.toThrow(`Template data must be of type '${NS}.TemplateData'.`);
+        });
+    });
 });
