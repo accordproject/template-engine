@@ -148,6 +148,19 @@ function resolveEffort<T extends ReasoningEffort>(
   return effort as T;
 }
 
+/**
+ * Creates an actionable error for a completion terminated by its token budget.
+ * @param providerLabel - human-readable provider name
+ * @param maxTokens - configured completion token budget
+ * @returns token-limit completion error
+ */
+function tokenLimitError(providerLabel: string, maxTokens: number): Error {
+  return new Error(
+    `${providerLabel} response hit the ${maxTokens}-token limit before completing. ` +
+    'Raise maxTokens.'
+  );
+}
+
 interface GroqResponseFormat {
   type: 'json_schema';
   json_schema: {
@@ -169,7 +182,7 @@ interface GroqChatCompletionCreateParams {
 }
 
 interface GroqChatCompletionResponse {
-  choices?: Array<{ message?: { content?: string | null } }>;
+  choices?: Array<{ finish_reason?: string | null; message?: { content?: string | null } }>;
 }
 
 interface GroqClient {
@@ -279,6 +292,10 @@ export class GroqReasoner extends BaseReasoner {
         client.chat.completions.create(options),
         timeoutPromise,
       ]);
+      if (response?.choices?.[0]?.finish_reason === 'length') {
+        throw tokenLimitError('Groq', this.config.maxTokens);
+      }
+
       const content = response?.choices?.[0]?.message?.content;
       if (!content || typeof content !== 'string') {
         throw new Error('Groq API returned no assistant content');
@@ -325,7 +342,7 @@ interface OpenAIChatCompletionCreateParams {
 }
 
 interface OpenAIChatCompletionResponse {
-  choices?: Array<{ message?: { content?: string | null } }>;
+  choices?: Array<{ finish_reason?: string | null; message?: { content?: string | null } }>;
 }
 
 interface OpenAIClient {
@@ -443,6 +460,10 @@ export class OpenAIReasoner extends BaseReasoner {
 
     const client = await this.getClient();
     const response = await client.chat.completions.create(options);
+
+    if (response.choices?.[0]?.finish_reason === 'length') {
+      throw tokenLimitError('OpenAI', this.maxTokens);
+    }
 
     const content = response.choices?.[0]?.message?.content;
     if (!content) throw new Error('OpenAIReasoner: no content in response');
@@ -671,6 +692,10 @@ export class OpenAICompatibleReasoner extends BaseReasoner {
     const client = await this.getClient();
     const response = await client.chat.completions.create(options);
 
+    if (response.choices?.[0]?.finish_reason === 'length') {
+      throw tokenLimitError(this.providerLabel, this.maxTokens);
+    }
+
     const content = response.choices?.[0]?.message?.content;
     if (!content) throw new Error(`${this.constructor.name}: no content in response`);
     return { content };
@@ -688,7 +713,7 @@ interface OpenRouterClient {
   chat: {
     send: (args: {
       chatRequest: OpenRouterChatRequest;
-    }) => Promise<{ choices?: Array<{ message?: { content?: unknown } }> }>;
+    }) => Promise<{ choices?: Array<{ finishReason?: string | null; message?: { content?: unknown } }> }>;
   };
 }
 
@@ -756,6 +781,10 @@ export class OpenRouterReasoner extends BaseReasoner {
     const client = await this.getClient();
     const response = await client.chat.send({ chatRequest });
 
+    if (response.choices?.[0]?.finishReason === 'length') {
+      throw tokenLimitError('OpenRouter', this.maxTokens);
+    }
+
     const content = response.choices?.[0]?.message?.content;
     if (!content || typeof content !== 'string') {
       throw new Error('OpenRouterReasoner: no content in response');
@@ -799,7 +828,10 @@ interface GoogleGenAIClient {
       model: string;
       contents: unknown;
       config?: Record<string, unknown>;
-    }) => Promise<{ text?: string }>;
+    }) => Promise<{
+      text?: string;
+      candidates?: Array<{ finishReason?: string | null }>;
+    }>;
   };
 }
 
@@ -875,6 +907,10 @@ export class GoogleReasoner extends BaseReasoner {
       config: generationConfig,
     });
 
+    if (response.candidates?.[0]?.finishReason === 'MAX_TOKENS') {
+      throw tokenLimitError('Google', this.maxTokens);
+    }
+
     const content = response.text;
     if (!content) throw new Error('GoogleReasoner: no content in response');
     return { content };
@@ -885,7 +921,7 @@ interface MistralClient {
   chat: {
     complete: (
       args: Record<string, unknown>
-    ) => Promise<{ choices?: Array<{ message?: { content?: unknown } }> }>;
+    ) => Promise<{ choices?: Array<{ finishReason?: string | null; message?: { content?: unknown } }> }>;
   };
 }
 
@@ -952,6 +988,10 @@ export class MistralReasoner extends BaseReasoner {
 
     const client = await this.getClient();
     const response = await client.chat.complete(options);
+
+    if (response.choices?.[0]?.finishReason === 'length') {
+      throw tokenLimitError('Mistral', this.maxTokens);
+    }
 
     const content = response.choices?.[0]?.message?.content;
     if (!content || typeof content !== 'string') {
