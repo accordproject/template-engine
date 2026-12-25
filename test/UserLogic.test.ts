@@ -182,6 +182,29 @@ describe('formula prelude execution', () => {
             .generate(templateMark, { $class: 'test@1.0.0.TemplateData', name: 'World' });
         expect(agreement.nodes[0].nodes[0].nodes[0].value).toBe(JSON.stringify(message));
     });
+
+    test.each<[string, string, number]>([
+        ['a call', 'Math.max(...pair())', 7],
+        ['an array', '[...pair(), 1].length', 3],
+        ['an object', '({ ...settings }).fee', 4],
+    ])('lets formulas spread a logic.ts helper in %s (#294)', async (_, formula, expected) => {
+        const modelManager = new ModelManager();
+        modelManager.addCTOModel('namespace test@1.0.0\n@template\nconcept TemplateData { o String name }');
+        const source = 'export function pair(): number[] { return [3, 7]; }\n' +
+            'export const settings = { fee: 4 };\n' +
+            'export default class ActualLogic extends TemplateLogic<TemplateData> {\n' +
+            '    async trigger(): Promise<never> { throw new Error("unused"); }\n}';
+        const compiler = new TypeScriptToJavaScriptCompiler(modelManager, 'test@1.0.0.TemplateData');
+        await compiler.initialize();
+        const result = compiler.compile(source);
+        expect(result.errors).toEqual([]);
+        const userLogic = await toCompiledUserLogic(source, result.code!);
+
+        const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate({ content: `{{% ${formula} %}}` }, modelManager, 'contract');
+        const agreement = await new TemplateMarkInterpreter(modelManager, {}, 'test@1.0.0.TemplateData', userLogic)
+            .generate(templateMark, { $class: 'test@1.0.0.TemplateData', name: 'World' });
+        expect(agreement.nodes[0].nodes[0].nodes[0].value).toBe(JSON.stringify(expected));
+    });
 });
 
 describe('JSDoc preservation and formula defaults', () => {
