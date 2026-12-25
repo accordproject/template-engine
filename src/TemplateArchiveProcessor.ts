@@ -115,7 +115,7 @@ export class TemplateArchiveProcessor {
     private llmExecutor?: LLMExecutor;
 
     /** Custom drafters used by draft(). */
-    private drafterRegistry = new DrafterRegistry();
+    private drafters: Record<string, Drafter> = {};
 
     /**
      * Creates a template archive processor
@@ -137,7 +137,8 @@ export class TemplateArchiveProcessor {
      * @throws {Error} if the type name is not fully-qualified or the drafter is not a function
      */
     registerDrafter(typeName: string, drafter: Drafter): void {
-        this.drafterRegistry.register(typeName, drafter);
+        new DrafterRegistry({ [typeName]: drafter }); // checks the arguments now, not at draft()
+        this.drafters[typeName] = drafter;
     }
 
     /**
@@ -163,9 +164,9 @@ export class TemplateArchiveProcessor {
         // formulas {{% expr %}} can call helpers declared in user code (issue #147).
         // Skipped when the template has no formulas or conditions to evaluate.
         const userLogic = hasUserCode(templateMarkDom) ? await this.compileUserLogicForDraft() : undefined;
-        const engine = new TemplateMarkInterpreter(modelManager, {}, undefined, userLogic, this.drafterRegistry);
+        const engine = new TemplateMarkInterpreter(modelManager, {}, { userLogic, drafters: this.drafters });
         const now = currentTime ? currentTime : new Date().toISOString();
-        const ciceroMark = await engine.generate(templateMarkDom, data, { now });
+        const ciceroMark = await engine.generate(templateMarkDom, data, { now, locale: options?.locale });
         const result = transform(ciceroMark.toJSON(), 'ciceromark', ['ciceromark_unquoted', format], null, options);
         return result;
     }

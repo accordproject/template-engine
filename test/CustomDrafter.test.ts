@@ -20,7 +20,8 @@ import { TemplateMarkTransformer } from '@accordproject/markdown-template';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import * as path from 'path';
-import { DrafterRegistry, TemplateArchiveProcessor, TemplateMarkInterpreter } from '../src';
+import { TemplateArchiveProcessor, TemplateMarkInterpreter } from '../src';
+import { DrafterRegistry } from '../src/drafting/DrafterRegistry';
 
 const NS = 'test@1.0.0';
 const ADDRESS = `${NS}.Address`;
@@ -156,6 +157,21 @@ describe('DrafterRegistry', () => {
         expect(registry.size).toBe(0);
     });
 
+    test.each([
+        'concerto@1.0.0.Concept',
+        'concerto@1.0.0.Asset',
+        'concerto@1.0.0.Event',
+    ])('should reject concerto type %s, which enums and built-in types also extend', typeName => {
+        const registry = new DrafterRegistry();
+        expect(() => registry.register(typeName, formatAddress)).toThrow('concerto\'s own types cannot have a drafter');
+        expect(registry.size).toBe(0);
+    });
+
+    test('should register the drafters it is given', () => {
+        expect(new DrafterRegistry({ [ADDRESS]: formatAddress, [`${NS}.Phone`]: String }).size).toBe(2);
+        expect(() => new DrafterRegistry({ Address: formatAddress })).toThrow('expected a fully-qualified type name');
+    });
+
     test('should replace an earlier drafter for the same type', async () => {
         const setup = createEngine();
         setup.engine.registerDrafter(ADDRESS, () => 'first');
@@ -185,6 +201,32 @@ describe('custom drafters', () => {
         const setup = createEngine();
         setup.engine.registerDrafter(`${NS}.Order`, () => 'not used');
         expect(await render(setup, markup)).toBe(JSON.stringify(HOME));
+    });
+
+    test('should take drafters from the options object', async () => {
+        const modelManager = new ModelManager();
+        modelManager.addCTOModel(MODEL);
+        const engine = new TemplateMarkInterpreter(modelManager, {}, { drafters: { [ADDRESS]: formatAddress } });
+        expect(await render({ modelManager, engine }, '{{shippingAddress}}')).toBe(HOME_TEXT);
+    });
+
+    test('should copy the drafters it is given', async () => {
+        const modelManager = new ModelManager();
+        modelManager.addCTOModel(MODEL);
+        const drafters = { [ADDRESS]: formatAddress };
+        const engine = new TemplateMarkInterpreter(modelManager, {}, { drafters });
+        engine.registerDrafter(ADDRESS, () => 'changed');
+        expect(drafters[ADDRESS]).toBe(formatAddress);
+        const other = new TemplateMarkInterpreter(modelManager, {}, { drafters });
+        expect(await render({ modelManager, engine: other }, '{{shippingAddress}}')).toBe(HOME_TEXT);
+        expect(await render({ modelManager, engine }, '{{shippingAddress}}')).toBe('changed');
+    });
+
+    test('should still take the template concept as the third argument', () => {
+        const modelManager = new ModelManager();
+        modelManager.addCTOModel(MODEL);
+        expect(() => new TemplateMarkInterpreter(modelManager, {}, `${NS}.Nope`)).toThrow();
+        expect(() => new TemplateMarkInterpreter(modelManager, {}, { templateConceptFqn: `${NS}.Nope` })).toThrow();
     });
 
     test('should not share drafters between interpreters', async () => {
@@ -508,6 +550,18 @@ concept Address { o String street o String city o String zip }
         const result: string = await processor.draft(data, 'markdown', {});
         const [, drafted, variable] = result.match(/^Deliver to (.*) from .*?\. (.*)$/s) as RegExpMatchArray;
         expect(drafted).toBe(variable);
+    });
+
+    test('should pass the locale option to drafters', async () => {
+        const processor = new TemplateArchiveProcessor(template);
+        processor.registerDrafter(ADDRESS, (_address, _format, locale) => `[${locale}]`);
+        expect(await processor.draft(data, 'markdown', { locale: 'fr' })).toContain('Deliver to [fr] from');
+        expect(await processor.draft(data, 'markdown', {})).toContain('Deliver to [undefined] from');
+    });
+
+    test('should reject a concerto type', () => {
+        const processor = new TemplateArchiveProcessor(template);
+        expect(() => processor.registerDrafter('concerto@1.0.0.Concept', formatAddress)).toThrow('concerto\'s own types');
     });
 
     test('should reject an invalid type name', () => {

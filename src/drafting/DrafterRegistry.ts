@@ -34,6 +34,13 @@ export type Drafter = (value: any, format?: DraftFormat, locale?: string) => str
 export class DrafterRegistry {
     private readonly drafters = new Map<string, Drafter>();
 
+    /**
+     * @param {Record<string, Drafter>} [drafters] drafters to register, by type name
+     */
+    constructor(drafters: Record<string, Drafter> = {}) {
+        Object.entries(drafters).forEach(([typeName, drafter]) => this.register(typeName, drafter));
+    }
+
     /** The number of registered drafters */
     get size(): number {
         return this.drafters.size;
@@ -44,7 +51,7 @@ export class DrafterRegistry {
      * @param {string} typeName the fully-qualified type name, e.g. org.example@1.0.0.Address
      * @param {Drafter} drafter the drafter
      * @throws {Error} if the type name is not fully-qualified, with a versioned namespace,
-     * or the drafter is not a function
+     * is one of concerto's own types, or the drafter is not a function
      */
     register(typeName: string, drafter: Drafter): void {
         // a model namespace must have a version, so a name without one could never match
@@ -53,6 +60,11 @@ export class DrafterRegistry {
         }
         if (typeof drafter !== 'function') {
             throw new Error(`Cannot register a drafter for '${typeName}': the drafter must be a function.`);
+        }
+        // every concept and enum extends concerto's Concept, so a drafter for it would
+        // also catch enums and the built-in types, and be given values it can't handle
+        if (ModelUtil.getNamespace(typeName).startsWith('concerto@')) {
+            throw new Error(`Cannot register a drafter for '${typeName}': concerto's own types cannot have a drafter.`);
         }
         this.drafters.set(drafterKey(typeName), drafter);
     }

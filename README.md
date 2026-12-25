@@ -257,9 +257,11 @@ variables and to the items of `{{#join}}`, not to the results of formulas.
 
 - A drafter is called as `drafter(value, format, locale)` and must synchronously return a
   string. `format` is the text of `{{variable as "..."}}`. `locale` is that of the
-  `{{#join}}`, else the `locale` generation option; `draft()` does not pass a locale on.
+  `{{#join}}`, else the `locale` generation option; `draft()` passes on `options.locale`.
 - Concepts, scalars, enums and maps can have a drafter. It replaces any built-in drafter
-  for the same type.
+  for the same type. Primitive types (`String`, `Integer`, ...) cannot; extend one with a
+  scalar and register that. Concerto's own types, such as `concerto@1.0.0.Concept`, cannot.
+- Each interpreter copies the drafters it is given, so registering on one never changes another.
 - Type names are matched on namespace, major version and name, as for built-in drafters.
 - A value of a subtype uses the drafter of its closest super type that has one.
 - Array variables and relationships are not passed to drafters.
