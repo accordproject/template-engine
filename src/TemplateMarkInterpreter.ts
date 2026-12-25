@@ -81,8 +81,9 @@ function usesUserLogic(expression: string, userLogic: CompiledUserLogic | undefi
     if (!userLogic || !userLogic.prelude || userLogic.symbols.length === 0) {
         return false;
     }
+    // a name after a single `.` is a property (`obj.name`), but after `...` it is spread
     return userLogic.symbols.some(name =>
-        new RegExp(`(^|[^\\w$.])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w$])`).test(expression));
+        new RegExp(`(^|[^\\w$.]|\\.\\.\\.)${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w$])`).test(expression));
 }
 
 /**
