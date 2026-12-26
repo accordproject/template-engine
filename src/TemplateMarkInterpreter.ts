@@ -366,6 +366,26 @@ async function generateOptionalBlocks(modelManager: ModelManager, clauseLibrary:
 }
 
 /**
+ * Gets the item templates of a list block whose body starts with a list marker: one per
+ * marker, each drafted for every array item. Blocks after a marker's list belong to the
+ * entry before them, so that no text of the body is lost.
+ * @param {any[]} blocks - the child nodes of the ListBlockDefinition, starting with a List
+ * @returns {any[]} the Item nodes to draft for each array item
+ */
+function getMarkerTemplates(blocks: any[]): any[] {
+    const templates: any[] = [];
+    blocks.forEach(block => {
+        if (block.$class === `${CommonMarkModel.NAMESPACE}.List`) {
+            templates.push(...block.nodes);
+        } else {
+            const last = templates.pop();
+            templates.push({ ...last, nodes: [...(last.nodes ?? []), block] });
+        }
+    });
+    return templates;
+}
+
+/**
  * Generates agreementmark for all recursive blocks (list, foreach)
  * Warning: this is async and recursive
  * @param {ModelManager} modelManager - the template model
@@ -415,28 +435,30 @@ async function generateRecursiveBlocks(modelManager: ModelManager, clauseLibrary
                         const hasMultiBlockListBody = LISTBLOCK_DEFINITION_RE.test(nodeClass) &&
                             !hasListWrapper && context.nodes.length > 1;
                         // Repeat all unwrapped list body blocks within one Item. Keep the
-                        // existing wrapped, single-block and foreach paths unchanged.
-                        const itemTemplate = hasListWrapper ? firstChild.nodes[0]
-                            : hasMultiBlockListBody ? {
+                        // existing single-block and foreach paths unchanged.
+                        const itemTemplates = hasListWrapper && LISTBLOCK_DEFINITION_RE.test(nodeClass) ? getMarkerTemplates(context.nodes)
+                            : [hasListWrapper ? firstChild.nodes[0] : hasMultiBlockListBody ? {
                                 $class: `${CommonMarkModel.NAMESPACE}.Item`,
                                 nodes: context.nodes
-                            } : firstChild;
+                            } : firstChild];
                         const nodes = [];
                         for (let n = 0; n < arrayData.length; n++) {
                             const arrayItem = arrayData[n];
-                            // arrayItem is now the data for the nested generation
-                            const subResult = await generateAgreement(modelManager, clauseLibrary, itemTemplate, arrayItem, userLogic, options);
-                            // Unwrap the processed Item, including a synthetic multi-block
-                            // container, so the output never gains an extra Item layer.
-                            // Otherwise the processed block itself becomes the sole child of
-                            // the new output node, preserving a valid block hierarchy.
-                            const childNodes = hasListWrapper || hasMultiBlockListBody
-                                ? (subResult.nodes ? subResult.nodes : [])
-                                : [subResult];
-                            nodes.push({
-                                $class: childNodeClass,
-                                nodes: childNodes
-                            });
+                            for (const itemTemplate of itemTemplates) {
+                                // arrayItem is now the data for the nested generation
+                                const subResult = await generateAgreement(modelManager, clauseLibrary, itemTemplate, arrayItem, userLogic, options);
+                                // Unwrap the processed Item, including a synthetic multi-block
+                                // container, so the output never gains an extra Item layer.
+                                // Otherwise the processed block itself becomes the sole child of
+                                // the new output node, preserving a valid block hierarchy.
+                                const childNodes = hasListWrapper || hasMultiBlockListBody
+                                    ? (subResult.nodes ? subResult.nodes : [])
+                                    : [subResult];
+                                nodes.push({
+                                    $class: childNodeClass,
+                                    nodes: childNodes
+                                });
+                            }
                         }
                         result[thisPath.join('/')] = nodes;
                     }
