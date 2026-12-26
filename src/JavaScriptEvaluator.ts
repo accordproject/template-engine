@@ -183,7 +183,9 @@ export class JavaScriptEvaluator {
                 resolve,
                 reject
             };
-            if(this.queue.length >= this.options.maxQueueDepth) {
+            // the queue depth only limits requests that have to wait for a worker
+            if(this.workers.length >= this.options.maxWorkers &&
+                this.queue.length >= this.options.maxQueueDepth) {
                 reject({ maxQueueDepthExceeded: true, elapsed: 0 });
                 return;
             }

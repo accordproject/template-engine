@@ -254,4 +254,20 @@ describe('javascript evaluator request deadlines', () => {
         await expect(result).rejects.toEqual({ timeout: true, elapsed: 100 });
         expect(evaluator.workers).toHaveLength(0);
     });
+
+    test('dispatches to an idle worker when maxQueueDepth is 0', async () => {
+        evaluator = new JavaScriptEvaluator({ maxWorkers: 1, waitInterval: 10, maxQueueDepth: 0 });
+
+        // catch immediately, so a rejection gives a clean assertion failure
+        const first = evaluator.evalChildProcess(SIMPLE).catch(error => error);
+        expect(fork).toHaveBeenCalledTimes(1);
+
+        // the only worker is now busy and waiting is not allowed
+        await expect(evaluator.evalChildProcess(SIMPLE))
+            .rejects.toEqual({ maxQueueDepthExceeded: true, elapsed: 0 });
+
+        complete(0);
+        await expect(first).resolves.toMatchObject(SIMPLE_RESULT);
+        expect(evaluator.workers).toHaveLength(0);
+    });
 });
