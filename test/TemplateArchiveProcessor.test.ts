@@ -559,3 +559,130 @@ describe('template archive processor - logic that only defines trigger', () => {
         await expect(templateArchiveProcessor.init(invalidData)).rejects.toThrow('Does not contain a $class type identifier');
     });
 });
+
+// init() and trigger() both return events, and both must check them (#255).
+describe('template archive processor - events', () => {
+    const NS = 'io.clause.latedeliveryandpenalty@0.1.0';
+    const TIMESTAMP = '2026-01-01T00:00:00.000Z';
+    const EVENT = { $class: `${NS}.LateDeliveryAndPenaltyEvent`, $timestamp: TIMESTAMP, penaltyCalculated: true };
+    const DEPOSIT = { $class: `${NS}.DepositObligation`, $identifier: 'deposit', $timestamp: TIMESTAMP, amount: 100 };
+    const REQUEST = {
+        $class: `${NS}.LateDeliveryAndPenaltyRequest`, $timestamp: TIMESTAMP,
+        forceMajeure: false, agreedDelivery: TIMESTAMP, goodsValue: 200
+    };
+    const TERMS = {
+        $class: `${NS}.TemplateModel`,
+        forceMajeure: true,
+        penaltyDuration: { $class: 'org.accordproject.time@0.3.0.Duration', amount: 2, unit: 'days' },
+        penaltyPercentage: 10.5,
+        capPercentage: 55,
+        termination: { $class: 'org.accordproject.time@0.3.0.Duration', amount: 15, unit: 'days' },
+        fractionalPart: 'days'
+    };
+    const CLAUSE = { ...TERMS, clauseId: 'clause-1', $identifier: 'clause-1' };
+    const CONTRACT = { ...TERMS, contractId: 'contract-1', $identifier: 'contract-1' };
+
+    type Method = 'init' | 'trigger';
+    type Emitted = { contract?: string }[] | undefined;
+
+    /**
+     * Loads the late delivery template with logic whose `method` returns `events`, and
+     * a DepositObligation in its model. The template data extends Clause or Contract.
+     * A string is used as TypeScript source, for values that JSON can't hold.
+     */
+    async function loadProcessor(method: Method, events: unknown, base: 'Clause' | 'Contract' = 'Clause') {
+        const tempDir = path.join(mkdtempSync(path.join(os.tmpdir(), 'template-engine-events-')), 'template');
+        cpSync(TEMPLATE_DIR, tempDir, { recursive: true });
+        const modelPath = path.join(tempDir, 'model', 'model.cto');
+        writeFileSync(modelPath, readFileSync(modelPath, 'utf-8')
+            .replace(/^(namespace .*)$/m, '$1\n\n' +
+                'import org.accordproject.contract@0.2.0.Contract\n' +
+                'import org.accordproject.runtime@0.2.0.Obligation')
+            .replace('asset TemplateModel extends Clause', `asset TemplateModel extends ${base}`)
+            + '\nevent DepositObligation extends Obligation {\n  o Double amount\n}\n');
+        const source = typeof events === 'string' ? events : JSON.stringify(events);
+        const returned = (m: Method) => m === method ? `events: ${source} as any,` : '';
+        writeFileSync(path.join(tempDir, 'logic', 'logic.ts'), `
+// @ts-expect-error TemplateLogic is imported by the runtime
+class EventLogic extends TemplateLogic<any> {
+    async init(data: any): Promise<any> {
+        return {
+            ${returned('init')}
+            state: { $class: '${NS}.LateDeliveryAndPenaltyState', $identifier: data.$identifier, count: 0 }
+        };
+    }
+    async trigger(data: any, request: any, state: any): Promise<any> {
+        return {
+            ${returned('trigger')}
+            result: {
+                $class: '${NS}.LateDeliveryAndPenaltyResponse', $timestamp: '${TIMESTAMP}',
+                penalty: 0, buyerMayTerminate: false
+            },
+            state
+        };
+    }
+}
+export default EventLogic;
+`);
+        return new TemplateArchiveProcessor(await Template.fromDirectory(tempDir, { offline: true }));
+    }
+
+    /** Runs the template up to `method`, whose logic returns `events`, and returns the events that come out. */
+    async function emit(method: Method, events: unknown, data: typeof CLAUSE | typeof CONTRACT = CLAUSE): Promise<Emitted> {
+        const processor = await loadProcessor(method, events, 'contractId' in data ? 'Contract' : 'Clause');
+        const initResult: InitResult = await processor.init(data);
+        const result = method === 'init' ? initResult : await processor.trigger(data, REQUEST, initResult.state);
+        return result.events as Emitted;
+    }
+
+    describe.each<Method>(['init', 'trigger'])('%s', (method) => {
+        test('returns valid events unchanged', async () => {
+            expect(await emit(method, [EVENT])).toEqual([EVENT]);
+        });
+
+        test('accepts an event whose $timestamp is a Date', async () => {
+            const source = `[{ ...${JSON.stringify(EVENT)}, $timestamp: new Date('${TIMESTAMP}') }]`;
+            expect(await emit(method, source)).toEqual([{ ...EVENT, $timestamp: new Date(TIMESTAMP) }]);
+        });
+
+        test('accepts an empty list of events', async () => {
+            expect(await emit(method, [])).toEqual([]);
+        });
+
+        test.each([
+            ['with a property of the wrong type', { ...EVENT, penaltyCalculated: 'yes' },
+                'Expected value at path `$.penaltyCalculated` to be of type `Boolean`'],
+            ['whose type is not an event', {
+                $class: `${NS}.LateDeliveryAndPenaltyResponse`, $timestamp: TIMESTAMP, penalty: 1, buyerMayTerminate: true
+            }, /Invalid event:.*must be, or extend, the runtime event type/],
+            ['whose type the model does not declare', { $class: 'org.example@1.0.0.NotDeclared', $timestamp: TIMESTAMP },
+                'Namespace is not defined for type "org.example@1.0.0.NotDeclared"'],
+        ])('rejects an event %s', async (_description, event, message) => {
+            // A valid event first: every event is checked, not only the first.
+            await expect(emit(method, [EVENT, event])).rejects.toThrow(message);
+        });
+
+        test('fills in the contract of an obligation', async () => {
+            expect(await emit(method, [DEPOSIT], CONTRACT)).toEqual([{ ...DEPOSIT, contract: 'contract-1' }]);
+        });
+
+        test('accepts an obligation without an $identifier', async () => {
+            const obligation = { $class: DEPOSIT.$class, $timestamp: TIMESTAMP, amount: 100 };
+            expect(await emit(method, [obligation], CONTRACT)).toEqual([{ ...obligation, contract: 'contract-1' }]);
+        });
+
+        test('keeps a contract that the logic set', async () => {
+            const deposit = { ...DEPOSIT, contract: 'another-contract' };
+            expect(await emit(method, [deposit], CONTRACT)).toEqual([deposit]);
+        });
+
+        test('rejects an obligation without a contract when the data is not a Contract', async () => {
+            await expect(emit(method, [DEPOSIT])).rejects.toThrow('Cannot populate the required \'contract\' back-reference');
+        });
+    });
+
+    test('init returns no events when the logic emits none', async () => {
+        const processor = await loadProcessor('trigger', [EVENT]);
+        expect((await processor.init(CLAUSE)).events).toBeUndefined();
+    });
+});
