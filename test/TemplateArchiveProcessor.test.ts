@@ -228,6 +228,22 @@ describe('template archive processor', () => {
         expect(compiledCode['logic/logic.ts'].code).toContain('LateDeliveryAndPenalty');
     });
 
+    test('should type-check logic that declares the time the engine passes', async () => {
+        const template = await loadTemplate(`
+import { ITemplateModel, ILateDeliveryAndPenaltyRequest, ILateDeliveryAndPenaltyState } from "./generated/io.clause.latedeliveryandpenalty@0.1.0";
+export default class TimedLogic extends TemplateLogic<ITemplateModel, ILateDeliveryAndPenaltyState> {
+    async init(data: ITemplateModel, now: string): Promise<never> { throw new Error(now); }
+    async trigger(data: ITemplateModel, request: ILateDeliveryAndPenaltyRequest, state: ILateDeliveryAndPenaltyState, now: string, utcOffset: number): Promise<never> {
+        throw new Error(now + utcOffset);
+    }
+}
+`);
+        const templateArchiveProcessor = new TemplateArchiveProcessor(template);
+        const compiled = await templateArchiveProcessor.compileLogic();
+        const errors = compiled['logic/logic.ts'].errors.filter(({ category }) => category === 1);
+        expect(errors.map(({ renderedMessage }) => renderedMessage)).toEqual([]);
+    });
+
     test('should not revalidate cached logic', async () => {
         const template = await loadTemplate();
         const templateArchiveProcessor = new TemplateArchiveProcessor(template);
