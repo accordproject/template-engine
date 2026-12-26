@@ -588,6 +588,7 @@ describe('template archive processor - events', () => {
     /**
      * Loads the late delivery template with logic whose `method` returns `events`, and
      * a DepositObligation in its model. The template data extends Clause or Contract.
+     * A string is used as TypeScript source, for values that JSON can't hold.
      */
     async function loadProcessor(method: Method, events: unknown, base: 'Clause' | 'Contract' = 'Clause') {
         const tempDir = path.join(mkdtempSync(path.join(os.tmpdir(), 'template-engine-events-')), 'template');
@@ -599,7 +600,8 @@ describe('template archive processor - events', () => {
                 'import org.accordproject.runtime@0.2.0.Obligation')
             .replace('asset TemplateModel extends Clause', `asset TemplateModel extends ${base}`)
             + '\nevent DepositObligation extends Obligation {\n  o Double amount\n}\n');
-        const returned = (m: Method) => m === method ? `events: ${JSON.stringify(events)} as any,` : '';
+        const source = typeof events === 'string' ? events : JSON.stringify(events);
+        const returned = (m: Method) => m === method ? `events: ${source} as any,` : '';
         writeFileSync(path.join(tempDir, 'logic', 'logic.ts'), `
 // @ts-expect-error TemplateLogic is imported by the runtime
 class EventLogic extends TemplateLogic<any> {
@@ -636,6 +638,11 @@ export default EventLogic;
     describe.each<Method>(['init', 'trigger'])('%s', (method) => {
         test('returns valid events unchanged', async () => {
             expect(await emit(method, [EVENT])).toEqual([EVENT]);
+        });
+
+        test('accepts an event whose $timestamp is a Date', async () => {
+            const source = `[{ ...${JSON.stringify(EVENT)}, $timestamp: new Date('${TIMESTAMP}') }]`;
+            expect(await emit(method, source)).toEqual([{ ...EVENT, $timestamp: new Date(TIMESTAMP) }]);
         });
 
         test('accepts an empty list of events', async () => {
