@@ -138,6 +138,7 @@ export class TemplateArchiveProcessor {
      */
     registerDrafter(typeName: string, drafter: Drafter): void {
         new DrafterRegistry({ [typeName]: drafter }); // checks the arguments now, not at draft()
+        delete this.drafters[typeName]; // so a later registration is applied last, as in the registry
         this.drafters[typeName] = drafter;
     }
 

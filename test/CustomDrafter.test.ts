@@ -222,6 +222,13 @@ describe('custom drafters', () => {
         expect(await render({ modelManager, engine }, '{{shippingAddress}}')).toBe('changed');
     });
 
+    test.each([null, undefined])('should accept %s as the third argument', async third => {
+        const modelManager = new ModelManager();
+        modelManager.addCTOModel(MODEL);
+        const engine = new TemplateMarkInterpreter(modelManager, {}, third as any);
+        expect(await render({ modelManager, engine }, '{{recipient}}')).toBe('Alice');
+    });
+
     test('should still take the template concept as the third argument', () => {
         const modelManager = new ModelManager();
         modelManager.addCTOModel(MODEL);
@@ -557,6 +564,14 @@ concept Address { o String street o String city o String zip }
         processor.registerDrafter(ADDRESS, (_address, _format, locale) => `[${locale}]`);
         expect(await processor.draft(data, 'markdown', { locale: 'fr' })).toContain('Deliver to [fr] from');
         expect(await processor.draft(data, 'markdown', {})).toContain('Deliver to [undefined] from');
+    });
+
+    test('should apply the latest registration for a major version', async () => {
+        const processor = new TemplateArchiveProcessor(template);
+        processor.registerDrafter('test@1.0.0.Address', () => 'first');
+        processor.registerDrafter('test@1.2.0.Address', () => 'second');
+        processor.registerDrafter('test@1.0.0.Address', () => 'third');
+        expect(await processor.draft(data, 'markdown', {})).toContain('Deliver to third from');
     });
 
     test('should reject a concerto type', () => {

@@ -811,7 +811,7 @@ export class TemplateMarkInterpreter {
      * Ignored when an options object is given.
      */
     constructor(modelManager: ModelManager, clauseLibrary: object, templateConceptFqnOrOptions?: string | TemplateMarkInterpreterOptions, userLogic?: CompiledUserLogic) {
-        const options: TemplateMarkInterpreterOptions = typeof templateConceptFqnOrOptions === 'object'
+        const options: TemplateMarkInterpreterOptions = templateConceptFqnOrOptions && typeof templateConceptFqnOrOptions === 'object'
             ? templateConceptFqnOrOptions
             : { templateConceptFqn: templateConceptFqnOrOptions, userLogic };
         this.modelManager = modelManager;
