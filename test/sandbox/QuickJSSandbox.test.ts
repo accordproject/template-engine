@@ -124,6 +124,31 @@ describe('QuickJSSandbox', () => {
         expect(await limited.run(logic('trigger() { return 1; }'), 'trigger', [])).toBe(1);
     });
 
+    // QuickJS's own limit bounds one allocation, not their sum, so count what the logic could hold.
+    test.each([
+        ['typed arrays', 'new Uint8Array(100000).fill(1)'],
+        ['strings', "'x'.repeat(100000) + a.length"],
+    ])('bounds the total of many small %s', async (_, chunk) => {
+        const limited = new QuickJSSandbox({ limits: { memoryBytes: 8 * 1024 * 1024, deadlineMs: 30000 } });
+        const code = logic(`trigger() { const a = []; try { for (;;) { a.push(${chunk}); } } catch { const held = a.length; a.length = 0; return held; } }`);
+        const held = await limited.run(code, 'trigger', []) as number;
+        expect(held).toBeGreaterThan(0);
+        expect(held * 100000).toBeLessThan((16 + 8) * 1024 * 1024);
+    });
+
+    test('keeps working when steps run out of memory again and again', async () => {
+        const limited = new QuickJSSandbox({ limits: { memoryBytes: 8 * 1024 * 1024, deadlineMs: 30000 } });
+        for (const chunk of ['new Uint8Array(100000).fill(1)', '{ n: 1 }', "'x'.repeat(100000) + a.length"]) {
+            const fault = await faultOf(limited, logic(`trigger() { const a = []; for (;;) { a.push(${chunk}); } }`));
+            expect(fault).toMatchObject({ kind: 'LIMIT', message: expect.stringMatching(/memory limit/) });
+            expect(await limited.run(logic('trigger() { return 1; }'), 'trigger', [])).toBe(1);
+        }
+    });
+
+    test('does not mistake a thrown null for running out of memory', async () => {
+        expect((await faultOf(sandbox, logic('trigger() { throw null; }'))).kind).toBe<SandboxFaultKind>('UNCAUGHT');
+    });
+
     test('gives every step a fresh realm', async () => {
         const code = logic('trigger() { globalThis.counter = (globalThis.counter ?? 0) + 1; return globalThis.counter; }');
         expect(await sandbox.run(code, 'trigger', [])).toBe(1);

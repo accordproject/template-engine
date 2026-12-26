@@ -238,6 +238,9 @@ await processor.trigger(data, request, state, now); // throws a SandboxFault on 
   proposal in #228, but they are this engine's own until stable Fault kinds land.
 - **Limits.** Each step has a deadline (1 s), a heap limit (32 MiB) and a stack limit
   (256 KiB), all configurable through `sandbox.limits`. Going past one is a `LIMIT` Fault.
+  The heap limit is how far the sandbox's memory may grow beyond the 16 MiB it starts with,
+  and it bounds the total. QuickJS's own limit bounds each allocation but not their sum, so
+  the WASM memory is capped as well.
   The stack limit has to stay below the native stack that the host leaves for WASM, or
   deep recursion overflows the host before QuickJS can stop it.
 - **Differences from the host.** QuickJS has no `Intl`, so logic that uses it ends in an

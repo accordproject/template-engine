@@ -50,7 +50,10 @@ export class SandboxFault extends Error {
 
 /** Resource limits for one step. */
 export type SandboxLimits = {
-    /** Heap limit of the QuickJS runtime. */
+    /**
+     * How far the sandbox's memory may grow beyond the 16 MiB it starts with.
+     * It bounds everything a step holds, not only one allocation.
+     */
     memoryBytes: number;
     /**
      * Stack limit of the QuickJS runtime. It must stay below the native stack
@@ -66,6 +69,11 @@ export const DEFAULT_SANDBOX_LIMITS: SandboxLimits = {
     stackBytes: 256 * 1024,
     deadlineMs: 1000,
 };
+
+const WASM_PAGE_BYTES = 64 * 1024;
+
+/** The memory a QuickJS module starts with, which its build fixes at 16 MiB. */
+const INITIAL_PAGES = 256;
 
 /** Options for running template logic in the sandbox. */
 export type SandboxOptions = {
@@ -119,6 +127,7 @@ export class QuickJSSandbox {
     private readonly options: SandboxOptions;
     private readonly limits: SandboxLimits;
     private module?: Promise<QuickJSWASMModule>;
+    private memory?: WebAssembly.Memory;
 
     /**
      * @param {SandboxOptions} [options] - how to load QuickJS, and the limits
@@ -129,7 +138,10 @@ export class QuickJSSandbox {
     }
 
     /**
-     * Loads a fresh QuickJS WASM module.
+     * Loads a fresh QuickJS WASM module, with its memory capped. The runtime's
+     * own limit is not enough: it bounds each allocation but not their sum, so
+     * many small ones could reach WASM's 2 GiB
+     * (https://github.com/justjake/quickjs-emscripten/issues/271).
      * @returns {Promise<QuickJSWASMModule>} the module
      */
     private async newModule(): Promise<QuickJSWASMModule> {
@@ -142,8 +154,31 @@ export class QuickJSSandbox {
             const reason = error instanceof Error ? error.message : String(error);
             throw new Error(`The template logic sandbox needs the quickjs-emscripten package. Install it, or pass sandbox.loadQuickJS. (${reason})`);
         }
-        const newQuickJSWASMModule = pkg.newQuickJSWASMModule ?? pkg.default?.newQuickJSWASMModule;
-        return newQuickJSWASMModule();
+        const { newQuickJSWASMModule, newVariant, RELEASE_SYNC } = pkg.newQuickJSWASMModule ? pkg : pkg.default;
+        const memory = new WebAssembly.Memory({ initial: INITIAL_PAGES, maximum: this.maxPages() });
+        const module = await newQuickJSWASMModule(newVariant(RELEASE_SYNC, { wasmMemory: memory }));
+        this.memory = memory;
+        return module;
+    }
+
+    /**
+     * The cap on the module's memory.
+     * @returns {number} the cap, in WASM pages
+     */
+    private maxPages(): number {
+        return INITIAL_PAGES + Math.ceil(this.limits.memoryBytes / WASM_PAGE_BYTES);
+    }
+
+    /**
+     * Whether an error means the step ran out of memory. QuickJS throws `null`
+     * when there is not even room for the error object. Logic can throw `null`
+     * too, so that counts only when the memory has grown (almost) to its cap.
+     * @param {string} message - the error, from {@link consumeError}
+     * @returns {boolean} true if it ran out of memory
+     */
+    private isOutOfMemory(message: string): boolean {
+        const full = (this.memory?.buffer.byteLength ?? 0) >= 0.9 * this.maxPages() * WASM_PAGE_BYTES;
+        return /out of memory/.test(message) || (message === 'null' && full);
     }
 
     /**
@@ -209,7 +244,7 @@ ${body}
             const evaluated = context.evalCode(program, 'logic.js');
             if (evaluated.error) {
                 const message = this.consumeError(context, evaluated.error);
-                poisoned = /out of memory/.test(message);
+                poisoned = this.isOutOfMemory(message);
                 throw this.fault(message, denials);
             }
             const promise = evaluated.value;
@@ -217,14 +252,14 @@ ${body}
             if (jobs.error) {
                 const message = this.consumeError(context, jobs.error);
                 promise.dispose();
-                poisoned = /out of memory/.test(message);
+                poisoned = this.isOutOfMemory(message);
                 throw this.fault(message, denials);
             }
             const state = context.getPromiseState(promise);
             promise.dispose();
             if (state.type === 'rejected') {
                 const message = this.consumeError(context, state.error);
-                poisoned = /out of memory/.test(message);
+                poisoned = this.isOutOfMemory(message);
                 throw this.fault(message, denials);
             }
             if (state.type === 'pending') {
@@ -238,15 +273,31 @@ ${body}
             }
             const decoded = JSON.parse(json);
             return 'u' in decoded ? undefined : decoded.v;
+        } catch (error) {
+            if (error instanceof SandboxFault) {
+                throw error;
+            }
+            // QuickJS itself crashed, as it can when an allocation fails. WASM
+            // contains the crash, but the module can't be used again.
+            poisoned = true;
+            if ((error as Error)?.name === 'RuntimeError') {
+                throw this.fault('InternalError: out of memory', denials);
+            }
+            throw error;
         } finally {
+            if (!poisoned) {
+                try {
+                    context.dispose();
+                    runtime.dispose();
+                } catch {
+                    poisoned = true;
+                }
+            }
             if (poisoned) {
                 // After an out-of-memory error, freeing the runtime aborts the
                 // WASM module (an assertion in JS_FreeRuntime), so the runtime is
                 // abandoned and the module replaced for the next step.
                 this.module = undefined;
-            } else {
-                context.dispose();
-                runtime.dispose();
             }
         }
     }
@@ -279,7 +330,7 @@ ${body}
         if (/^InternalError: interrupted/.test(message)) {
             return new SandboxFault('LIMIT', `the step ran past its ${this.limits.deadlineMs} ms deadline`);
         }
-        if (/out of memory/.test(message)) {
+        if (this.isOutOfMemory(message)) {
             return new SandboxFault('LIMIT', `the step ran past its ${this.limits.memoryBytes} byte memory limit`);
         }
         if (/stack overflow|Maximum call stack size exceeded/i.test(message)) {
