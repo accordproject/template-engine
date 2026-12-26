@@ -41,7 +41,27 @@ class HelloLogic extends TemplateLogic<IHelloData> {
     }
 }
 
+// Takes the time from the arguments the engine passes, not from the clock.
+class TimedLogic extends TemplateLogic<IHelloData> {
+    async init(data: IHelloData, now: string): Promise<InitResponse> {
+        return { state: { $identifier: `${data.$identifier}@${now}` } };
+    }
+    async trigger(data: IHelloData, request: IHelloRequest, state: IState, now: string, utcOffset: number): Promise<TriggerResponse> {
+        const result: IHelloResponse = { $class: 'hello@1.0.0.Response', $timestamp: now, message: `${state.$identifier} ${utcOffset}` };
+        return { result };
+    }
+}
+
 describe('SmartLegalContract exports', () => {
+    it('lets template logic declare the time the engine passes', async () => {
+        const logic = new TimedLogic();
+        const data: IHelloData = { $class: 'hello@1.0.0.TemplateModel', $identifier: 'c1', clauseId: 'c1', name: 'World' };
+        const request: IHelloRequest = { $class: 'hello@1.0.0.Request', $timestamp: '2026-01-01T00:00:00Z', greeting: 'Hello' };
+        const { state } = await logic.init(data, '2026-02-01T00:00:00Z');
+        const { result } = await logic.trigger(data, request, state!, '2026-03-01T00:00:00Z', 330);
+        expect(result).toEqual({ $class: 'hello@1.0.0.Response', $timestamp: '2026-03-01T00:00:00Z', message: 'c1@2026-02-01T00:00:00Z 330' });
+    });
+
     it('exports TemplateLogic as a class that template logic can extend', async () => {
         expect(typeof TemplateLogic).toBe('function');
         const logic = new HelloLogic();
