@@ -26,7 +26,7 @@ import { DraftFormat } from './DraftFormat';
 import stringDrafter from './String';
 import { ModelUtil } from '@accordproject/concerto-core';
 
-function drafterKey(fqn: string): string {
+export function drafterKey(fqn: string): string {
     if (ModelUtil.isPrimitiveType(fqn)) {
         return fqn; // Boolean, String, Integer, ...
     }

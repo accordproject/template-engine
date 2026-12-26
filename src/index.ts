@@ -32,8 +32,12 @@ export type {
 } from './slc/SmartLegalContract';
 
 export { TemplateMarkInterpreter } from './TemplateMarkInterpreter';
+export type { TemplateMarkInterpreterOptions } from './TemplateMarkInterpreter';
 export { TemplateArchiveProcessor } from './TemplateArchiveProcessor';
 export type { CompiledUserLogic } from './UserLogic';
+// Custom text for your own types; see registerDrafter()
+export type { Drafter } from './drafting/DrafterRegistry';
+export type { DraftFormat } from './drafting/DraftFormat';
 // What TemplateArchiveProcessor.trigger() and init() return
 export type { TriggerResult, InitResult } from './TemplateArchiveProcessor';
 export { TemplateCompilationError } from './TemplateMarkToJavaScriptCompiler';

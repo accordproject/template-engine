@@ -238,6 +238,34 @@ const engine = new TemplateMarkInterpreter(template.getModelManager(), {}, undef
 The result is a `CompiledUserLogic`: a plain object that holds only strings, so it can be sent
 to a worker with `postMessage` and the interpreter created there.
 
+## Custom drafters
+
+A variable whose type has no built-in drafter, such as `{{shippingAddress}}` for your own
+`Address` concept, is written into the agreement as JSON. Register a drafter to choose the
+text instead:
+
+```ts
+const processor = new TemplateArchiveProcessor(template);
+processor.registerDrafter('org.example@1.0.0.Address',
+    address => `${address.street}, ${address.city} (${address.zip})`);
+// ...at 10 Downing St, London (SW1A 2AA).
+const result = await processor.draft(data, 'markdown', {});
+```
+
+`TemplateMarkInterpreter` has the same `registerDrafter()` method. Drafters apply to
+variables and to the items of `{{#join}}`, not to the results of formulas.
+
+- A drafter is called as `drafter(value, format, locale)` and must synchronously return a
+  string. `format` is the text of `{{variable as "..."}}`. `locale` is that of the
+  `{{#join}}`, else the `locale` generation option; `draft()` passes on `options.locale`.
+- Concepts, scalars, enums and maps can have a drafter. It replaces any built-in drafter
+  for the same type. Primitive types (`String`, `Integer`, ...) cannot; extend one with a
+  scalar and register that. Concerto's own types, such as `concerto@1.0.0.Concept`, cannot.
+- Each interpreter copies the drafters it is given, so registering on one never changes another.
+- Type names are matched on namespace, major version and name, as for built-in drafters.
+- A value of a subtype uses the drafter of its closest super type that has one.
+- Array variables and relationships are not passed to drafters.
+
 ## LLM providers
 
 The optional [LLM executor](docs/llm-executor.md) talks to providers through their official
