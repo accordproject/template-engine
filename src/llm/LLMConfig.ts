@@ -218,20 +218,29 @@ export const PROVIDER_CAPABILITIES: Record<LLMProviderConfig['provider'], Provid
 };
 
 /**
+ * Checks whether a provider ID belongs to the supported provider registry.
+ * @param provider - the provider ID to check
+ * @returns whether the provider is supported
+ */
+function isSupportedProvider(provider: string): provider is LLMProviderConfig['provider'] {
+  return Object.prototype.hasOwnProperty.call(PROVIDER_CAPABILITIES, provider);
+}
+
+/**
  * Reads the capabilities of a provider, defaulting to "no tuning knobs" for
  * an id this table doesn't recognise.
  * @param provider - a provider id, e.g. from a saved or in-progress config
  * @returns the provider's capabilities
  */
 export function getProviderCapabilities(provider: string): ProviderCapabilities {
-  return (
-    PROVIDER_CAPABILITIES[provider as LLMProviderConfig['provider']] ?? {
+  return isSupportedProvider(provider)
+    ? PROVIDER_CAPABILITIES[provider]
+    : {
       effort: null,
       temperature: false,
       thinking: false,
       structuredOutput: false,
-    }
-  );
+    };
 }
 
 /**
@@ -250,6 +259,7 @@ export function isLLMConfigured(
     | undefined
 ): boolean {
   if (!config?.provider || !config.model) return false;
+  if (!isSupportedProvider(config.provider)) return false;
   if (config.provider === 'openai-compatible' && !config.customEndpoint) return false;
   // Ollama runs locally and takes no key.
   if (config.provider !== 'ollama' && !config.apiKey) return false;
