@@ -309,6 +309,16 @@ type RecursiveBlockResult = Record<string, any[]>;
 type OptionalBlockResult = Record<string, any[]>;
 
 /**
+ * Whether an optional property has a value. JSON data may spell a missing value as an
+ * explicit null, which Concerto accepts for optional properties.
+ * @param {any[]} values - the values found in the data for the property
+ * @returns {boolean} true if there is a value to draft
+ */
+function hasOptionalValue(values: any[]): boolean {
+    return values.length > 0 && values[0] !== null && values[0] !== undefined;
+}
+
+/**
  * Generates agreementmark for all optional blocks with proper context switching
  * Warning: this is async and recursive
  * @param {ModelManager} modelManager - the template model
@@ -332,7 +342,7 @@ async function generateOptionalBlocks(modelManager: ModelManager, clauseLibrary:
                 const path = getJsonPath(templateMark, context, thisPath, modelManager);
                 const variableValues = jp.query(data, path, 1);
 
-                if (variableValues.length > 0) {
+                if (hasOptionalValue(variableValues)) {
                     // Optional property exists, process whenSome with the property value as context
                     const optionalPropertyValue = variableValues[0];
 
@@ -340,7 +350,7 @@ async function generateOptionalBlocks(modelManager: ModelManager, clauseLibrary:
                     // normal traverse handles them with the full parent data context, so that
                     // both {{this}} and named variables like {{age}} resolve inside
                     // {{#optional age}}...{{/optional}}.
-                    if (typeof optionalPropertyValue !== 'object' || optionalPropertyValue === null) {
+                    if (typeof optionalPropertyValue !== 'object') {
                         continue;
                     }
 
@@ -357,7 +367,7 @@ async function generateOptionalBlocks(modelManager: ModelManager, clauseLibrary:
                         result[thisPath.join('/')] = [];
                     }
                 }
-                // If optional property doesn't exist, we don't add anything to results
+                // If optional property doesn't exist (or is null), we don't add anything to results
                 // and the normal processing will handle whenNone
             }
         }
@@ -677,7 +687,7 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
             else if (OPTIONAL_DEFINITION_RE.test(nodeClass)) {
                 const path = getJsonPath(templateMark, context, this.path, modelManager);
                 const variableValues = jp.query(data, path, 1);
-                if (variableValues && variableValues.length) {
+                if (hasOptionalValue(variableValues)) {
                     if (variableValues.length === 1) {
                         context.hasSome = true;
                         context.whenNone = [];
