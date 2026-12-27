@@ -15,7 +15,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { Template } from '@accordproject/cicero-core';
-import { Factory, Serializer } from '@accordproject/concerto-core';
+import { Factory, Field, Resource, Serializer } from '@accordproject/concerto-core';
+import { isDayjs } from 'dayjs';
 import { TemplateMarkInterpreter } from './TemplateMarkInterpreter';
 import { TemplateMarkTransformer } from '@accordproject/markdown-template';
 import { transform } from '@accordproject/markdown-transform';
@@ -62,6 +63,43 @@ export type TriggerResult = {
  */
 export type InitResult = {
     state: State;
+}
+
+/**
+ * Projects resolved defaults onto the request without replacing supplied JSON values
+ * with Concerto's internal representations or adding generated runtime metadata.
+ */
+function applyRequestDefaults(input: unknown, resolved: unknown): unknown {
+    if (Array.isArray(input) && Array.isArray(resolved)) {
+        const items = input.map((item, index) => applyRequestDefaults(item, resolved[index]));
+        return items.every((item, index) => Object.is(item, input[index])) ? input : items;
+    }
+    if (!input || typeof input !== 'object' || !(resolved instanceof Resource || resolved instanceof Map)) {
+        return input;
+    }
+
+    const changes: [string, unknown][] = [];
+    for (const [key, value] of Object.entries(input)) {
+        const resolvedValue = resolved instanceof Map ? resolved.get(key) : Reflect.get(resolved, key);
+        const updated = applyRequestDefaults(value, resolvedValue);
+        if (!Object.is(updated, value)) {
+            changes.push([key, updated]);
+        }
+    }
+    if (resolved instanceof Resource) {
+        for (const property of resolved.getClassDeclaration().getProperties()) {
+            const key = property.getName();
+            if (!(property instanceof Field) || Object.prototype.hasOwnProperty.call(input, key)) {
+                continue;
+            }
+            const field = property.isTypeScalar() ? property.getScalarField() : property;
+            if (field.getDefaultValue() != null) {
+                const value = Reflect.get(resolved, key);
+                changes.push([key, isDayjs(value) ? value.toISOString() : value]);
+            }
+        }
+    }
+    return changes.length ? { ...input, ...Object.fromEntries(changes) } : input;
 }
 
 /** The conventional template logic entry point. */
@@ -516,7 +554,7 @@ export class TemplateArchiveProcessor {
         // placeholder state ({}); skip only that. Any other state - including a non-empty
         // object with no $class - is validated normally (and fails if malformed).
         this.validateTemplateData(serializer, data);
-        if (request) serializer.fromJSON(request);
+        const validatedRequest = request ? serializer.fromJSON(request) : undefined;
         if (priorState && Object.keys(priorState).length > 0) serializer.fromJSON(priorState);
 
         // enforce the runtime class hierarchy on the inputs
@@ -531,7 +569,8 @@ export class TemplateArchiveProcessor {
             if (enableCompiledLogicCache) {
                 await this.compileLogic(true);
             }
-            triggerResponse = await this.executeTypeScriptTrigger(data, request, priorState, currentTime, utcOffset);
+            const resolvedRequest = applyRequestDefaults(request, validatedRequest);
+            triggerResponse = await this.executeTypeScriptTrigger(data, resolvedRequest, priorState, currentTime, utcOffset);
         } else if (forceLLM || this.shouldUseLLM()) {
             // Otherwise use the LLM executor
             triggerResponse = await this.makeLLMExecutor().trigger(data, request, priorState, currentTime, utcOffset);
