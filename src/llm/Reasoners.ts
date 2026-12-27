@@ -989,8 +989,17 @@ export class MistralReasoner extends BaseReasoner {
     const client = await this.getClient();
     const response = await client.chat.complete(options);
 
-    if (response.choices?.[0]?.finishReason === 'length') {
+    const finishReason = response.choices?.[0]?.finishReason;
+
+    if (finishReason === 'length') {
       throw tokenLimitError('Mistral', this.maxTokens);
+    }
+
+    if (finishReason === 'model_length') {
+      throw new Error(
+        'Mistral response hit the model length limit before completing. ' +
+        'Reduce the input length or use a model with a larger context window.'
+      );
     }
 
     const content = response.choices?.[0]?.message?.content;

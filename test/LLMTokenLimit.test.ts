@@ -287,3 +287,127 @@ describe('LLMExecutor token-limit retries', () => {
         });
     });
 });
+
+describe('Mistral model_length handling', () => {
+    const config: LLMProviderConfig = {
+        ...BASE_CONFIG,
+        provider: 'mistral',
+    };
+
+    const diagnostic = /Mistral.*model length limit/i;
+
+    let template: Template;
+
+    beforeAll(async () => {
+        template = await Template.fromDirectory(
+            'test/archives/latedeliveryandpenalty-typescript',
+            { offline: true }
+        );
+    });
+
+    function modelLengthResponse(content: string) {
+        return {
+            choices: [{
+                finishReason: 'model_length',
+                message: { content },
+            }],
+        };
+    }
+
+    test.each([
+        ['valid JSON', VALID_JSON],
+        ['incomplete JSON', INVALID_JSON],
+        ['empty content', ''],
+    ])('rejects model length termination with %s', async (_label, content) => {
+        const sdk = createMockSdk('mistral');
+
+        sdk.complete.mockResolvedValue(
+            modelLengthResponse(content)
+        );
+
+        const reasoner = createReasoner(config, sdk.loaders);
+
+        await expect(reasoner.complete(MESSAGES))
+            .rejects.toThrow(diagnostic);
+
+        expect(sdk.complete).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+        ['valid JSON', VALID_JSON],
+        ['incomplete JSON', INVALID_JSON],
+    ])('recovers after model length termination with %s', async (_label, content) => {
+        const sdk = createMockSdk('mistral');
+
+        sdk.complete
+            .mockResolvedValueOnce(modelLengthResponse(content))
+            .mockResolvedValue(
+                responseFor('mistral', 'normal', VALID_JSON)
+            );
+
+        const executor = new LLMExecutor(
+            template,
+            {
+                mode: 'force',
+                provider: { ...config, retries: 1 },
+            },
+            sdk.loaders
+        );
+
+        await expect(executor.init({}))
+            .resolves.toEqual({ state: {} });
+
+        expect(sdk.complete).toHaveBeenCalledTimes(2);
+        expect(sdk.loader).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+        ['valid JSON', VALID_JSON],
+        ['incomplete JSON', INVALID_JSON],
+    ])('exhausts retries for persistent model length termination with %s',
+        async (_label, content) => {
+            const sdk = createMockSdk('mistral');
+
+            sdk.complete.mockResolvedValue(
+                modelLengthResponse(content)
+            );
+
+            const executor = new LLMExecutor(
+                template,
+                {
+                    mode: 'force',
+                    provider: { ...config, retries: 1 },
+                },
+                sdk.loaders
+            );
+
+            await expect(executor.init({}))
+                .rejects.toThrow(diagnostic);
+
+            expect(sdk.complete).toHaveBeenCalledTimes(2);
+            expect(sdk.loader).toHaveBeenCalledTimes(1);
+        }
+    );
+
+    test('does not retry model length termination with retries disabled', async () => {
+        const sdk = createMockSdk('mistral');
+
+        sdk.complete.mockResolvedValue(
+            modelLengthResponse(VALID_JSON)
+        );
+
+        const executor = new LLMExecutor(
+            template,
+            {
+                mode: 'force',
+                provider: { ...config, retries: 0 },
+            },
+            sdk.loaders
+        );
+
+        await expect(executor.init({}))
+            .rejects.toThrow(diagnostic);
+
+        expect(sdk.complete).toHaveBeenCalledTimes(1);
+    });
+});
