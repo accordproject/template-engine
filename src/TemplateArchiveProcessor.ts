@@ -68,6 +68,15 @@ export type InitResult = {
 const DEFAULT_LOGIC_ENTRY_POINT = 'logic/logic.ts';
 
 /**
+ * Returns the TypeScript entry-point candidates directly inside logic/.
+ * @param {string[]} identifiers the script identifiers
+ * @returns {string[]} the candidate identifiers
+ */
+function getLogicEntryPointCandidates(identifiers: string[]): string[] {
+    return identifiers.filter(id => /^logic\/[^/]+\.ts$/.test(id));
+}
+
+/**
  * Resolves the template logic entry point from the identifiers of the template's
  * TypeScript scripts. Candidates are `.ts` files directly inside `logic/` (so
  * generated code under `logic/generated/` and non-TypeScript files such as
@@ -78,7 +87,7 @@ const DEFAULT_LOGIC_ENTRY_POINT = 'logic/logic.ts';
  * @throws {Error} if there is no candidate, or several candidates and no `logic/logic.ts`
  */
 export function resolveLogicEntryPoint(identifiers: string[]): string {
-    const candidates = identifiers.filter(id => /^logic\/[^/]+\.ts$/.test(id));
+    const candidates = getLogicEntryPointCandidates(identifiers);
     if (candidates.includes(DEFAULT_LOGIC_ENTRY_POINT)) {
         return DEFAULT_LOGIC_ENTRY_POINT;
     }
@@ -144,7 +153,7 @@ export class TemplateArchiveProcessor {
         const templateMarkDom = templateMarkTransformer.fromMarkdownTemplate(
             { content: this.template.getTemplate() }, modelManager, templateKind);
 
-        // Compile the template's logic/logic.ts (when present) so that inline
+        // Compile the template's TypeScript logic entry point (when present) so that inline
         // formulas {{% expr %}} can call helpers declared in user code (issue #147).
         // Skipped when the template has no formulas or conditions to evaluate.
         const userLogic = hasUserCode(templateMarkDom) ? await this.compileUserLogicForDraft() : undefined;
@@ -156,12 +165,12 @@ export class TemplateArchiveProcessor {
     }
 
     /**
-     * Compiles the template's `logic/logic.ts` so that its top-level helpers can be
-     * used by inline formulas when drafting. Unlike {@link compileLogic} this never
-     * throws for templates without logic: drafting does not require it, so this
-     * returns `undefined` when the template has no TypeScript logic or does not ship
-     * a `logic/logic.ts` file (other scripts, such as generated model files, are
-     * never used in its place). Reuses the compiled logic cache when it is populated.
+     * Compiles the template's TypeScript logic entry point so that its top-level
+     * helpers can be used by inline formulas when drafting. Prefers `logic/logic.ts`
+     * or accepts a single alternative TypeScript file directly inside `logic/`.
+     * Returns `undefined` when there is no unambiguous TypeScript entry point,
+     * because drafting does not require logic. Generated model files are excluded.
+     * Reuses the compiled logic cache when it is populated.
      *
      * {@link draft} calls this itself. Call it directly to run a
      * {@link TemplateMarkInterpreter} of your own with the same helpers: pass the
@@ -178,11 +187,17 @@ export class TemplateArchiveProcessor {
             return undefined;
         }
         const tsFiles: Array<Script> = logicManager.getScriptManager().getScriptsForTarget('typescript');
-        const logicScript = tsFiles.find((tsFile) => tsFile.getIdentifier() === 'logic/logic.ts');
+        const identifiers = tsFiles.map(tsFile => tsFile.getIdentifier());
+        const candidates = getLogicEntryPointCandidates(identifiers);
+        if (!candidates.includes(DEFAULT_LOGIC_ENTRY_POINT) && candidates.length !== 1) {
+            return undefined;
+        }
+        const entryPoint = resolveLogicEntryPoint(identifiers);
+        const logicScript = tsFiles.find(tsFile => tsFile.getIdentifier() === entryPoint);
         if (!logicScript) {
             return undefined;
         }
-        const cached = this.compiledLogicCache?.['logic/logic.ts'];
+        const cached = this.compiledLogicCache?.[entryPoint];
         if (cached) {
             return toCompiledUserLogic(logicScript.getContents(), cached.code);
         }

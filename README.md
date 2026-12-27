@@ -224,8 +224,18 @@ The browser bundle is exercised by the Playwright tests in the `e2e/` workspace,
 ## Formulas that call template logic helpers
 
 `TemplateArchiveProcessor.draft()` lets a formula such as `{{% return calc(penaltyPercentage) %}}`
-call the top-level functions declared in the template's `logic/logic.ts`. To get the same
-behaviour from a `TemplateMarkInterpreter` you create yourself, compile the logic with
+call the top-level functions declared in the template's TypeScript logic entry point.
+The conventional `logic/logic.ts` is preferred; otherwise, a single TypeScript file
+directly inside `logic/` is supported. Generated files are not entry-point candidates.
+If no unambiguous entry point exists, drafting does not load user logic helpers.
+
+When a TypeScript template is saved as a CTA archive, generated
+model scripts may be flattened into the `logic/` directory on reload.
+This can make an alternative entry point ambiguous. Use the conventional
+`logic/logic.ts` entry point when archive round-trip compatibility is required.
+
+To get the same behaviour from a `TemplateMarkInterpreter` you create yourself,
+compile the logic with
 `compileUserLogicForDraft()` and pass the result to the interpreter:
 
 ```ts
