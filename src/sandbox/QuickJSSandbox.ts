@@ -178,7 +178,7 @@ export class QuickJSSandbox {
      */
     private isOutOfMemory(message: string): boolean {
         const full = (this.memory?.buffer.byteLength ?? 0) >= 0.9 * this.maxPages() * WASM_PAGE_BYTES;
-        return /out of memory/.test(message) || (message === 'null' && full);
+        return /^InternalError: out of memory/.test(message) || (message === 'null' && full);
     }
 
     /**
@@ -210,7 +210,18 @@ export class QuickJSSandbox {
         runtime.setMemoryLimit(this.limits.memoryBytes);
         runtime.setMaxStackSize(this.limits.stackBytes);
         const deadline = Date.now() + this.limits.deadlineMs;
-        runtime.setInterruptHandler(() => Date.now() > deadline);
+        // Logic can swallow the interrupt: a promise turns it into a rejection.
+        // So the host remembers it, and the step ends in a Fault whatever it
+        // returns. Swallowing takes a new promise, so refusing every further
+        // allocation keeps logic from doing it forever.
+        let expired = false;
+        runtime.setInterruptHandler(() => {
+            if (!expired && Date.now() > deadline) {
+                expired = true;
+                runtime.setMemoryLimit(1);
+            }
+            return expired;
+        });
         const context = runtime.newContext();
         let poisoned = false;
         try {
@@ -222,9 +233,11 @@ export class QuickJSSandbox {
             context.setProp(context.global, '__deny', deny);
             deny.dispose();
 
-            // undefined does not survive JSON, so each argument is wrapped
-            const encodedArgs = JSON.stringify(args.map(a => a === undefined ? { u: 1 } : { v: a }));
+            // undefined does not survive JSON, so it is written out
+            const encodedArgs = args.map(a => a === undefined ? 'undefined' : `__parse(${JSON.stringify(JSON.stringify(a))})`);
+            // the logic may replace JSON's functions, so they are kept first
             const program = `
+const { parse: __parse, stringify: __stringify } = JSON;
 const __require = (${POLICY_SOURCE})(__deny);
 delete globalThis.__deny;
 const __module = { exports: {} };
@@ -237,9 +250,8 @@ ${body}
         throw new Error('The template logic has no default export');
     }
     const instance = new Logic();
-    const args = JSON.parse(${JSON.stringify(encodedArgs)}).map(a => 'u' in a ? undefined : a.v);
-    const result = await instance[${JSON.stringify(functionName)}](...args);
-    return JSON.stringify(result === undefined ? { u: 1 } : { v: result });
+    const result = await instance[${JSON.stringify(functionName)}](${encodedArgs.join(', ')});
+    return __stringify(result);
 })()`;
             const evaluated = context.evalCode(program, 'logic.js');
             if (evaluated.error) {
@@ -248,12 +260,19 @@ ${body}
                 throw this.fault(message, denials);
             }
             const promise = evaluated.value;
-            const jobs = runtime.executePendingJobs();
-            if (jobs.error) {
-                const message = this.consumeError(context, jobs.error);
-                promise.dispose();
-                poisoned = this.isOutOfMemory(message);
-                throw this.fault(message, denials);
+            // one job at a time, so that queued jobs can't outlast the deadline
+            while (!expired && runtime.hasPendingJob()) {
+                const jobs = runtime.executePendingJobs(1);
+                if (jobs.error) {
+                    const message = this.consumeError(context, jobs.error);
+                    promise.dispose();
+                    poisoned = this.isOutOfMemory(message);
+                    throw this.fault(message, denials);
+                }
+                expired ||= Date.now() > deadline;
+            }
+            if (expired) {
+                throw this.deadlineFault();
             }
             const state = context.getPromiseState(promise);
             promise.dispose();
@@ -265,15 +284,22 @@ ${body}
             if (state.type === 'pending') {
                 throw this.fault('the handler did not settle: it awaited something that never resolves (handlers are synchronous)', denials);
             }
-            const json = context.getString(state.value);
+            // stringify gives undefined for undefined, and for a function
+            const json = context.typeof(state.value) === 'string' ? context.getString(state.value) : undefined;
             state.value.dispose();
+            if (expired) {
+                throw this.deadlineFault();
+            }
             if (denials.length > 0) {
                 // the logic caught a denial and carried on: still a Fault (fail fast)
                 throw this.fault('the logic caught the denial and carried on', denials);
             }
-            const decoded = JSON.parse(json);
-            return 'u' in decoded ? undefined : decoded.v;
+            return json === undefined ? undefined : JSON.parse(json);
         } catch (error) {
+            if (expired) {
+                // out of time, whatever error that led to
+                throw denials.length > 0 ? this.fault('', denials) : this.deadlineFault();
+            }
             if (error instanceof SandboxFault) {
                 throw error;
             }
@@ -285,6 +311,8 @@ ${body}
             }
             throw error;
         } finally {
+            // a runtime that was refused memory can't be freed safely
+            poisoned ||= expired;
             if (!poisoned) {
                 try {
                     context.dispose();
@@ -294,7 +322,7 @@ ${body}
                 }
             }
             if (poisoned) {
-                // After an out-of-memory error, freeing the runtime aborts the
+                // After an out-of-memory error or a missed deadline, freeing the runtime aborts the
                 // WASM module (an assertion in JS_FreeRuntime), so the runtime is
                 // abandoned and the module replaced for the next step.
                 this.module = undefined;
@@ -318,6 +346,14 @@ ${body}
     }
 
     /**
+     * The Fault of a step that ran past its deadline.
+     * @returns {SandboxFault} the Fault
+     */
+    private deadlineFault(): SandboxFault {
+        return new SandboxFault('LIMIT', `the step ran past its ${this.limits.deadlineMs} ms deadline`);
+    }
+
+    /**
      * Classifies a failed step.
      * @param {string} message - the error the step ended with
      * @param {string[]} denials - the denied globals the step used
@@ -326,9 +362,6 @@ ${body}
     private fault(message: string, denials: string[]): SandboxFault {
         if (denials.length > 0) {
             return new SandboxFault('DENIED', `${denials[0]} is denied in template logic (docs/sandbox.md)`, denials);
-        }
-        if (/^InternalError: interrupted/.test(message)) {
-            return new SandboxFault('LIMIT', `the step ran past its ${this.limits.deadlineMs} ms deadline`);
         }
         if (this.isOutOfMemory(message)) {
             return new SandboxFault('LIMIT', `the step ran past its ${this.limits.memoryBytes} byte memory limit`);

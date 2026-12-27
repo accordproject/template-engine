@@ -243,12 +243,21 @@ await processor.trigger(data, request, state, now); // throws a SandboxFault on 
   the WASM memory is capped as well.
   The stack limit has to stay below the native stack that the host leaves for WASM, or
   deep recursion overflows the host before QuickJS can stop it.
+  A step that misses its deadline always faults, even if the logic swallows the error.
+- **What the limits don't cover.** QuickJS checks the deadline between steps of the logic, not
+  inside a built-in function, so one long built-in call, such as `Array.prototype.indexOf`
+  on an object with a huge `length`, can still block the thread. A host that runs templates it
+  doesn't trust should run the engine in a worker or a child process, and end that from outside.
+  A step that catches a memory or stack error can also still commit, because QuickJS doesn't
+  report those errors to the host.
+- **Logging.** `console.log` and the other logging functions exist, but do nothing.
 - **Differences from the host.** QuickJS has no `Intl`, so logic that uses it ends in an
   `UNCAUGHT` Fault, and `toLocaleString` ignores its locale argument
   (`(1234.5).toLocaleString('fr')` gives `1234.5`). The explicit-pattern formatters
   proposed in #228 are the way out. Handlers may still be `async`, but an `await` on
   anything that never resolves is an `UNCAUGHT` Fault.
-- **Formulas** in template text and the LLM executor are not sandboxed.
+- **Formulas** in template text and the LLM executor are not sandboxed. Neither are the
+  `logic.ts` functions that a formula calls: `draft()` runs those on the host too.
 
 ## Not covered here
 

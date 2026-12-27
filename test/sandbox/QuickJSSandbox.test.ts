@@ -124,6 +124,41 @@ describe('QuickJSSandbox', () => {
         expect(await limited.run(logic('trigger() { return 1; }'), 'trigger', [])).toBe(1);
     });
 
+    // A promise turns the interrupt into a rejection, which logic could swallow.
+    test.each([
+        ['once, in a promise', 'trigger() { let n = 0; new Promise(() => { for (;;) { n++; } }); return n; }'],
+        ['once, in an async function', 'async trigger() { let n = 0; await Promise.allSettled([(async () => { for (;;) { n++; } })()]); return n; }'],
+        ['forever, in promises', 'trigger() { for (;;) { new Promise(() => { for (;;) { /* spin */ } }); } }'],
+        ['forever, in async functions', 'trigger() { const f = async () => { for (;;) { /* spin */ } }; for (;;) { f(); } }'],
+        ['forever, catching every error', 'trigger() { for (;;) { try { new Promise(() => { for (;;) { /* spin */ } }); } catch { /* go on */ } } }'],
+        ['forever, in promise jobs', 'trigger() { const f = () => Promise.resolve().then(() => { for (;;) { /* spin */ } }).catch(f); return f(); }'],
+        ['while its error is read', "trigger() { throw { get name() { for (;;) { /* spin */ } }, message: 'x' }; }"],
+    ])('faults a step that swallows the deadline %s', async (_, body) => {
+        const limited = new QuickJSSandbox({ limits: { deadlineMs: 200 } });
+        const fault = await faultOf(limited, logic(body));
+        expect(fault).toMatchObject({ kind: 'LIMIT', message: expect.stringMatching(/deadline/) });
+        expect(await limited.run(logic('trigger() { return 1; }'), 'trigger', [])).toBe(1);
+    });
+
+    test('does not mistake the logic\'s own error for a limit', async () => {
+        const fault = await faultOf(sandbox, logic("trigger() { throw new Error('out of memory'); }"));
+        expect([fault.kind, fault.message]).toEqual(['UNCAUGHT', 'Template logic fault (UNCAUGHT): Error: out of memory']);
+    });
+
+    test.each([
+        ['JSON.stringify', "JSON.stringify = () => '{';"],
+        ['JSON.parse', 'JSON.parse = () => { throw new Error(); };'],
+    ])('passes values in and out when the logic replaces %s', async (_, prefix) => {
+        expect(await sandbox.run(logic('trigger(data) { return { got: data.a }; }', prefix), 'trigger', [{ a: 1 }])).toEqual({ got: 1 });
+    });
+
+    test('lets the logic log, to nowhere', async () => {
+        const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+        expect(await sandbox.run(logic("trigger() { console.log('hi'); console.error({}); return 1; }"), 'trigger', [])).toBe(1);
+        expect(log).not.toHaveBeenCalled();
+        log.mockRestore();
+    });
+
     // QuickJS's own limit bounds one allocation, not their sum, so count what the logic could hold.
     test.each([
         ['typed arrays', 'new Uint8Array(100000).fill(1)'],
