@@ -32,7 +32,7 @@ export type GenerationOptions = {
 }
 
 export function joinList(data:Array<string>, joinDef:any, options?:GenerationOptions) : string {
-    if(typeof joinDef.separator === 'string') { 
+    if(typeof joinDef.separator === 'string') {
         return data.join(joinDef.separator);
     }
     else {
