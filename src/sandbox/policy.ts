@@ -80,8 +80,10 @@ export const POLICY_SOURCE = `(function (deny) {
     Object.freeze(math);
     Object.defineProperty(globalThis, 'Math', { value: math, writable: false, configurable: false, enumerable: false });
     // QuickJS has no console. Its output would go nowhere, so logging does nothing.
+    // These are the methods that TypeScriptToJavaScriptCompiler declares.
     const console = {};
-    ['log', 'info', 'warn', 'error', 'debug', 'trace'].forEach(function (name) { console[name] = function () {}; });
+    ['assert', 'clear', 'count', 'countReset', 'debug', 'dir', 'error', 'group', 'groupCollapsed', 'groupEnd', 'info',
+        'log', 'table', 'time', 'timeEnd', 'timeLog', 'trace', 'warn'].forEach(function (name) { console[name] = function () {}; });
     Object.defineProperty(globalThis, 'console', { value: console, writable: true, configurable: true, enumerable: false });
     const modules = {};
     ${JSON.stringify(DENIED_MODULES)}.forEach(function (name) { modules[name] = denied(name); });

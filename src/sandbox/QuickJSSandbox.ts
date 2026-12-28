@@ -210,15 +210,17 @@ export class QuickJSSandbox {
         runtime.setMemoryLimit(this.limits.memoryBytes);
         runtime.setMaxStackSize(this.limits.stackBytes);
         const deadline = Date.now() + this.limits.deadlineMs;
-        // Logic can swallow the interrupt: a promise turns it into a rejection.
-        // So the host remembers it, and the step ends in a Fault whatever it
-        // returns. Swallowing takes a new promise, so refusing every further
-        // allocation keeps logic from doing it forever.
+        // Logic can swallow the interrupt: a promise turns it into a rejection,
+        // and an iterator helper into an error that logic can catch. So the host
+        // remembers it, and the step ends in a Fault whatever it returns.
+        // Swallowing takes a new promise or another call, so refusing every
+        // further allocation and call keeps logic from doing it forever.
         let expired = false;
         runtime.setInterruptHandler(() => {
             if (!expired && Date.now() > deadline) {
                 expired = true;
                 runtime.setMemoryLimit(1);
+                runtime.setMaxStackSize(1);
             }
             return expired;
         });
@@ -366,7 +368,7 @@ ${body}
         if (this.isOutOfMemory(message)) {
             return new SandboxFault('LIMIT', `the step ran past its ${this.limits.memoryBytes} byte memory limit`);
         }
-        if (/stack overflow|Maximum call stack size exceeded/i.test(message)) {
+        if (/^(InternalError|SyntaxError): stack overflow/.test(message)) {
             return new SandboxFault('LIMIT', `the step ran past its ${this.limits.stackBytes} byte stack limit`);
         }
         return new SandboxFault('UNCAUGHT', message);

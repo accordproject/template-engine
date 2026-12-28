@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+import * as fs from 'fs';
 import { QuickJSSandbox, SandboxFault, SandboxFaultKind } from '../../src/sandbox/QuickJSSandbox';
 import { DENIED_GLOBALS, DENIED_MATH } from '../../src/sandbox/policy';
 
@@ -132,6 +133,20 @@ describe('QuickJSSandbox', () => {
         ['forever, in async functions', 'trigger() { const f = async () => { for (;;) { /* spin */ } }; for (;;) { f(); } }'],
         ['forever, catching every error', 'trigger() { for (;;) { try { new Promise(() => { for (;;) { /* spin */ } }); } catch { /* go on */ } } }'],
         ['forever, in promise jobs', 'trigger() { const f = () => Promise.resolve().then(() => { for (;;) { /* spin */ } }).catch(f); return f(); }'],
+        // Closing the iterator rethrows the interrupt as an error that logic can catch.
+        ['forever, in an iterator helper', `trigger() {
+            const item = { done: false, value: 0 };
+            const iterator = { next: () => item };
+            const spin = () => { for (;;) { /* spin */ } };
+            for (;;) { try { Iterator.prototype.forEach.call(iterator, spin); } catch { /* go on */ } }
+        }`],
+        ['forever, in nested iterator helpers', `trigger() {
+            const item = { done: false, value: 0 };
+            const iterator = { next: () => item };
+            const spin = () => { for (;;) { /* spin */ } };
+            const nested = () => { for (;;) { try { Iterator.prototype.reduce.call(iterator, spin, 0); } catch { /* go on */ } } };
+            for (;;) { try { Iterator.prototype.forEach.call(iterator, nested); } catch { /* go on */ } }
+        }`],
         ['while its error is read', "trigger() { throw { get name() { for (;;) { /* spin */ } }, message: 'x' }; }"],
     ])('faults a step that swallows the deadline %s', async (_, body) => {
         const limited = new QuickJSSandbox({ limits: { deadlineMs: 200 } });
@@ -140,9 +155,9 @@ describe('QuickJSSandbox', () => {
         expect(await limited.run(logic('trigger() { return 1; }'), 'trigger', [])).toBe(1);
     });
 
-    test('does not mistake the logic\'s own error for a limit', async () => {
-        const fault = await faultOf(sandbox, logic("trigger() { throw new Error('out of memory'); }"));
-        expect([fault.kind, fault.message]).toEqual(['UNCAUGHT', 'Template logic fault (UNCAUGHT): Error: out of memory']);
+    test.each(['out of memory', 'stack overflow'])('does not mistake the logic\'s own "%s" error for a limit', async (message) => {
+        const fault = await faultOf(sandbox, logic(`trigger() { throw new Error('${message}'); }`));
+        expect([fault.kind, fault.message]).toEqual(['UNCAUGHT', `Template logic fault (UNCAUGHT): Error: ${message}`]);
     });
 
     test.each([
@@ -157,6 +172,14 @@ describe('QuickJSSandbox', () => {
         expect(await sandbox.run(logic("trigger() { console.log('hi'); console.error({}); return 1; }"), 'trigger', [])).toBe(1);
         expect(log).not.toHaveBeenCalled();
         log.mockRestore();
+    });
+
+    test('has every console method that logic compiles against', async () => {
+        const source = fs.readFileSync('./src/TypeScriptToJavaScriptCompiler.ts', 'utf8');
+        const methods = [...source.match(/^interface Console \{[^}]*\}/m)![0].matchAll(/^ {4}(\w+)\(/gm)].map(m => m[1]);
+        expect(methods).toEqual(expect.arrayContaining(['log', 'table', 'group', 'time']));
+        const code = logic(`trigger() { ${methods.map(m => `console.${m}('x');`).join(' ')} return 1; }`);
+        expect(await sandbox.run(code, 'trigger', [])).toBe(1);
     });
 
     // QuickJS's own limit bounds one allocation, not their sum, so count what the logic could hold.
