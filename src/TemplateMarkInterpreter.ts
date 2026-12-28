@@ -448,6 +448,20 @@ async function generateRecursiveBlocks(modelManager: ModelManager, clauseLibrary
 }
 
 /**
+ * Gets the path a node has in the TemplateMark document. While the agreement is generated,
+ * the chosen branch of a conditional or optional block is moved into its `nodes`, so the
+ * nodes inside it are visited at a different path from the one their results are stored
+ * under, and from the one that leads to their enclosing blocks.
+ * @param {string[]} path - the path of the node being visited
+ * @param {Map<string, string>} movedBranches - the branch moved into `nodes`, by the path of its block
+ * @returns {string[]} the path of the node in the TemplateMark document
+ */
+function getSourcePath(path: string[], movedBranches: Map<string, string>): string[] {
+    return path.map((key, n) =>
+        (key === 'nodes' && movedBranches.get(path.slice(0, n).join('/'))) || key);
+}
+
+/**
  * Generates an AgreementMark JSON document from a template plus data.
  * @param {ModelManager} modelManager - the template model
  * @param {*} clauseLibrary - the clause library
@@ -465,11 +479,15 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
     const foreachBlockResults = await generateRecursiveBlocks(modelManager, clauseLibrary, templateMark, data, FOREACH_DEFINITION_RE, `${CommonMarkModel.NAMESPACE}.Paragraph`, userLogic, options);
     // evaluate all optional blocks (async)
     const optionalBlockResults = await generateOptionalBlocks(modelManager, clauseLibrary, templateMark, data, userLogic, options);
+    // The branch ('whenTrue', 'whenNone', ...) that was moved into the `nodes` of a node, by
+    // the node's path. See getSourcePath.
+    const movedBranches = new Map<string, string>();
     // traverse the templatemark, creating an output agreementmark tree
     return traverse(templateMark).map(function (context: any) {
         let stopHere = false;
         if (typeof context === 'object' && context.$class && typeof context.$class === 'string') {
             const nodeClass = context.$class as string;
+            const sourcePath = getSourcePath(this.path, movedBranches);
 
             // rewrite node types, mapping from TemplateMark namespace to CiceroMark
             const match = nodeClass.match(TEMPLATEMARK_RE);
@@ -497,7 +515,7 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
             // with the result of evaluating the JS code
             else if (FORMULA_DEFINITION_RE.test(nodeClass)) {
                 if (context.code) {
-                    const result = userCodeResults[this.path.join('/')];
+                    const result = userCodeResults[sourcePath.join('/')];
                     if (result === undefined) {
                         // JSON.stringify(undefined) is undefined, which would leave the
                         // required `value` field unset and fail downstream validation.
@@ -524,13 +542,13 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                 context.$class = `${CommonMarkModel.NAMESPACE}.List`;
                 delete context.elementType;
                 delete context.name;
-                context.nodes = listBlockResults[this.path.join('/')];
+                context.nodes = listBlockResults[sourcePath.join('/')];
                 stopHere = true; // do not process child nodes, we've already done it above...
             }
 
             // map over an array of items, joining them into a Text node
             else if (JOIN_DEFINITION_RE.test(nodeClass)) {
-                const path = getJsonPath(templateMark, context, this.path, modelManager);
+                const path = getJsonPath(templateMark, context, sourcePath, modelManager);
                 const variableValues = jp.query(data, path, 1);
 
                 if (variableValues.length === 0) {
@@ -564,7 +582,7 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                 context.$class = `${CommonMarkModel.NAMESPACE}.Foreach`;
                 delete context.elementType;
                 delete context.name;
-                context.nodes = foreachBlockResults[this.path.join('/')];
+                context.nodes = foreachBlockResults[sourcePath.join('/')];
                 stopHere = true; // do not process child nodes, we've already done it above...
             }
 
@@ -574,7 +592,7 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                 ENUM_VARIABLE_DEFINITION_RE.test(nodeClass) ||
                 FORMATTED_VARIABLE_DEFINITION_RE.test(nodeClass)) {
                 if (typeof data === 'object') {
-                    const path = getJsonPath(templateMark, context, this.path, modelManager);
+                    const path = getJsonPath(templateMark, context, sourcePath, modelManager);
                     const variableValues = jp.query(data, path, 1);
                     if (variableValues.length === 0) {
                         throw new Error(`No values found for path '${path}' in data ${JSON.stringify(data)}.`);
@@ -598,7 +616,7 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
             // with the result of evaluating the JS code or a boolean property
             else if (CONDITIONAL_DEFINITION_RE.test(nodeClass)) {
                 if (context.condition) {
-                    const key = this.path.join('/');
+                    const key = sourcePath.join('/');
                     const resultStr = userCodeResults[key];
                     if (resultStr === undefined || resultStr === null) {
                         // Treat missing result as false (e.g., condition didn't return a value)
@@ -613,7 +631,7 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                     }
                 }
                 else {
-                    const path = getJsonPath(templateMark, context, this.path, modelManager);
+                    const path = getJsonPath(templateMark, context, sourcePath, modelManager);
                     const variableValues = jp.query(data, path, 1);
                     if (variableValues && variableValues.length) {
                         if (variableValues.length === 1) {
@@ -628,6 +646,7 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                     }
                 }
                 context.nodes = context.isTrue ? context.whenTrue : context.whenFalse;
+                movedBranches.set(this.path.join('/'), context.isTrue ? 'whenTrue' : 'whenFalse');
                 delete context.condition;
                 delete context.dependencies;
                 delete context.functionName;
@@ -635,7 +654,7 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
 
             // only include the children of a clause if its condition is true
             else if (CLAUSE_DEFINITION_RE.test(nodeClass)) {
-                const path = getJsonPath(templateMark, context, this.path, modelManager);
+                const path = getJsonPath(templateMark, context, sourcePath, modelManager);
                 const variableValues = jp.query(data, path, 1);
 
                 // If there's an explicit condition, evaluate it first (takes precedence over implicit check).
@@ -643,7 +662,7 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                 // the optional field is missing - the condition controls whether to render the clause.
                 if (context.condition) {
                     checkCode(context.condition);
-                    const key = this.path.join('/');
+                    const key = sourcePath.join('/');
                     const resultStr = userCodeResults[key];
                     let result = false;
                     if (resultStr === undefined || resultStr === null) {
@@ -675,21 +694,22 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
 
             // add a 'hasSome' property to OptionalDefinition
             else if (OPTIONAL_DEFINITION_RE.test(nodeClass)) {
-                const path = getJsonPath(templateMark, context, this.path, modelManager);
+                const path = getJsonPath(templateMark, context, sourcePath, modelManager);
                 const variableValues = jp.query(data, path, 1);
                 if (variableValues && variableValues.length) {
                     if (variableValues.length === 1) {
                         context.hasSome = true;
                         context.whenNone = [];
                         // Check if we have processed optional blocks for this path
-                        if (optionalBlockResults[this.path.join('/')]) {
-                            context.nodes = optionalBlockResults[this.path.join('/')];
+                        if (optionalBlockResults[sourcePath.join('/')]) {
+                            context.nodes = optionalBlockResults[sourcePath.join('/')];
                             // Set whenSome to empty since we've processed it, but keep the field for validation
                             context.whenSome = [];
                             stopHere = true; // do not process child nodes, we've already done it above...
                         } else {
                             // scalar optionals are processed in place, with the parent data context
                             context.nodes = context.whenSome;
+                            movedBranches.set(this.path.join('/'), 'whenSome');
                             context.whenSome = [];
                         }
                     }
@@ -701,6 +721,7 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                     context.hasSome = false;
                     context.whenSome = [];
                     context.nodes = context.whenNone;
+                    movedBranches.set(this.path.join('/'), 'whenNone');
                 }
             }
         }
