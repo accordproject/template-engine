@@ -693,29 +693,24 @@ exports[`templatemark interpreter should generate full 1`] = `
               "text": "Your city is: ",
             },
             {
-              "$class": "org.accordproject.commonmark@0.5.0.Paragraph",
+              "$class": "org.accordproject.commonmark@0.5.0.Emph",
               "nodes": [
                 {
-                  "$class": "org.accordproject.commonmark@0.5.0.Emph",
+                  "$class": "org.accordproject.commonmark@0.5.0.Strong",
                   "nodes": [
                     {
-                      "$class": "org.accordproject.commonmark@0.5.0.Strong",
-                      "nodes": [
-                        {
-                          "$class": "org.accordproject.ciceromark@0.6.0.Variable",
-                          "elementType": "String",
-                          "name": "city",
-                          "value": "Boston",
-                        },
-                      ],
+                      "$class": "org.accordproject.ciceromark@0.6.0.Variable",
+                      "elementType": "String",
+                      "name": "city",
+                      "value": "Boston",
                     },
                   ],
                 },
-                {
-                  "$class": "org.accordproject.commonmark@0.5.0.Text",
-                  "text": ".",
-                },
               ],
+            },
+            {
+              "$class": "org.accordproject.commonmark@0.5.0.Text",
+              "text": ".",
             },
           ],
         },
@@ -3502,142 +3497,112 @@ exports[`templatemark interpreter should generate optional-nested 1`] = `
               "$class": "org.accordproject.commonmark@0.5.0.Paragraph",
               "nodes": [
                 {
-                  "$class": "org.accordproject.commonmark@0.5.0.Paragraph",
+                  "$class": "org.accordproject.ciceromark@0.6.0.Variable",
+                  "elementType": "String",
+                  "name": "idKey",
+                  "value": "id2",
+                },
+                {
+                  "$class": "org.accordproject.ciceromark@0.6.0.Optional",
+                  "elementType": "org.example.ap2.mandate@1.1.1.PedUri",
+                  "hasSome": true,
+                  "name": "pedUri",
                   "nodes": [
                     {
-                      "$class": "org.accordproject.ciceromark@0.6.0.Variable",
-                      "elementType": "String",
-                      "name": "idKey",
-                      "value": "id2",
-                    },
-                    {
-                      "$class": "org.accordproject.ciceromark@0.6.0.Optional",
-                      "elementType": "org.example.ap2.mandate@1.1.1.PedUri",
-                      "hasSome": true,
-                      "name": "pedUri",
-                      "nodes": [
-                        {
-                          "$class": "org.accordproject.commonmark@0.5.0.Text",
-                          "text": "{{pedUri.uri}}uri",
-                        },
-                      ],
-                      "whenNone": [],
-                      "whenSome": [],
+                      "$class": "org.accordproject.commonmark@0.5.0.Text",
+                      "text": "{{pedUri.uri}}uri",
                     },
                   ],
+                  "whenNone": [],
+                  "whenSome": [],
                 },
                 {
                   "$class": "org.accordproject.commonmark@0.5.0.Softbreak",
                 },
                 {
-                  "$class": "org.accordproject.commonmark@0.5.0.Paragraph",
-                  "nodes": [
-                    {
-                      "$class": "org.accordproject.ciceromark@0.6.0.Variable",
-                      "elementType": "String",
-                      "name": "idKey",
-                      "value": "id2",
-                    },
-                    {
-                      "$class": "org.accordproject.commonmark@0.5.0.Paragraph",
-                      "nodes": [
-                        {
-                          "$class": "org.accordproject.commonmark@0.5.0.Text",
-                          "text": "uri:",
-                        },
-                        {
-                          "$class": "org.accordproject.ciceromark@0.6.0.Variable",
-                          "elementType": "String",
-                          "name": "uri",
-                          "value": "http://someurl.com?a=1",
-                        },
-                      ],
-                    },
-                  ],
+                  "$class": "org.accordproject.ciceromark@0.6.0.Variable",
+                  "elementType": "String",
+                  "name": "idKey",
+                  "value": "id2",
+                },
+                {
+                  "$class": "org.accordproject.commonmark@0.5.0.Text",
+                  "text": "uri:",
+                },
+                {
+                  "$class": "org.accordproject.ciceromark@0.6.0.Variable",
+                  "elementType": "String",
+                  "name": "uri",
+                  "value": "http://someurl.com?a=1",
                 },
                 {
                   "$class": "org.accordproject.commonmark@0.5.0.Softbreak",
                 },
                 {
-                  "$class": "org.accordproject.commonmark@0.5.0.Paragraph",
+                  "$class": "org.accordproject.ciceromark@0.6.0.Optional",
+                  "elementType": "org.example.ap2.mandate@1.1.1.PedUri",
+                  "hasSome": true,
+                  "name": "pedUri",
                   "nodes": [
                     {
-                      "$class": "org.accordproject.ciceromark@0.6.0.Optional",
-                      "elementType": "org.example.ap2.mandate@1.1.1.PedUri",
-                      "hasSome": true,
-                      "name": "pedUri",
-                      "nodes": [
-                        {
-                          "$class": "org.accordproject.commonmark@0.5.0.Text",
-                          "text": "text",
-                        },
-                      ],
-                      "whenNone": [],
-                      "whenSome": [],
+                      "$class": "org.accordproject.commonmark@0.5.0.Text",
+                      "text": "text",
                     },
                   ],
+                  "whenNone": [],
+                  "whenSome": [],
                 },
                 {
                   "$class": "org.accordproject.commonmark@0.5.0.Softbreak",
                 },
                 {
-                  "$class": "org.accordproject.commonmark@0.5.0.Paragraph",
+                  "$class": "org.accordproject.ciceromark@0.6.0.Variable",
+                  "elementType": "String",
+                  "name": "idKey",
+                  "value": "id2",
+                },
+                {
+                  "$class": "org.accordproject.ciceromark@0.6.0.Optional",
+                  "elementType": "org.example.ap2.mandate@1.1.1.PedUri",
+                  "hasSome": true,
+                  "name": "pedUri",
                   "nodes": [
                     {
                       "$class": "org.accordproject.ciceromark@0.6.0.Variable",
                       "elementType": "String",
-                      "name": "idKey",
-                      "value": "id2",
+                      "name": "uri",
+                      "value": "http://someurl.com?a=1",
                     },
                     {
-                      "$class": "org.accordproject.ciceromark@0.6.0.Optional",
-                      "elementType": "org.example.ap2.mandate@1.1.1.PedUri",
-                      "hasSome": true,
-                      "name": "pedUri",
-                      "nodes": [
-                        {
-                          "$class": "org.accordproject.ciceromark@0.6.0.Variable",
-                          "elementType": "String",
-                          "name": "uri",
-                          "value": "http://someurl.com?a=1",
-                        },
-                        {
-                          "$class": "org.accordproject.commonmark@0.5.0.Text",
-                          "text": "uri",
-                        },
-                      ],
-                      "whenNone": [],
-                      "whenSome": [],
+                      "$class": "org.accordproject.commonmark@0.5.0.Text",
+                      "text": "uri",
                     },
                   ],
+                  "whenNone": [],
+                  "whenSome": [],
                 },
                 {
                   "$class": "org.accordproject.commonmark@0.5.0.Softbreak",
                 },
                 {
-                  "$class": "org.accordproject.commonmark@0.5.0.Paragraph",
+                  "$class": "org.accordproject.ciceromark@0.6.0.Variable",
+                  "elementType": "String",
+                  "name": "idKey",
+                  "value": "id2",
+                },
+                {
+                  "$class": "org.accordproject.ciceromark@0.6.0.Optional",
+                  "elementType": "org.example.ap2.mandate@1.1.1.PedUri",
+                  "hasSome": true,
+                  "name": "pedUri",
                   "nodes": [
                     {
-                      "$class": "org.accordproject.ciceromark@0.6.0.Variable",
-                      "elementType": "String",
-                      "name": "idKey",
-                      "value": "id2",
-                    },
-                    {
-                      "$class": "org.accordproject.ciceromark@0.6.0.Optional",
-                      "elementType": "org.example.ap2.mandate@1.1.1.PedUri",
-                      "hasSome": true,
-                      "name": "pedUri",
-                      "nodes": [
-                        {
-                          "$class": "org.accordproject.commonmark@0.5.0.Text",
-                          "text": "{{this.uri}}uri",
-                        },
-                      ],
-                      "whenNone": [],
-                      "whenSome": [],
+                      "$class": "org.accordproject.commonmark@0.5.0.Text",
+                      "text": "{{this.uri}}uri",
                     },
                   ],
+                  "whenNone": [],
+                  "whenSome": [],
                 },
               ],
             },
@@ -3657,18 +3622,13 @@ exports[`templatemark interpreter should generate optional-nested 1`] = `
                   "$class": "org.accordproject.commonmark@0.5.0.Softbreak",
                 },
                 {
-                  "$class": "org.accordproject.commonmark@0.5.0.Paragraph",
-                  "nodes": [
-                    {
-                      "$class": "org.accordproject.commonmark@0.5.0.Softbreak",
-                    },
-                    {
-                      "$class": "org.accordproject.ciceromark@0.6.0.Formula",
-                      "dependencies": [],
-                      "name": "formula_7f77a1fc3bf46ee7bd9f1eee1c8967f3d0ccaeddc878a7673b584fdc4f00f042",
-                      "value": ""- PED: http://someurl.com?a=1"",
-                    },
-                  ],
+                  "$class": "org.accordproject.commonmark@0.5.0.Softbreak",
+                },
+                {
+                  "$class": "org.accordproject.ciceromark@0.6.0.Formula",
+                  "dependencies": [],
+                  "name": "formula_7f77a1fc3bf46ee7bd9f1eee1c8967f3d0ccaeddc878a7673b584fdc4f00f042",
+                  "value": ""- PED: http://someurl.com?a=1"",
                 },
               ],
             },
