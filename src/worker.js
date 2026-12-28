@@ -13,6 +13,7 @@
  */
 import dayjs from 'dayjs';
 import jp from 'jsonpath';
+import { checkExpressionResult } from './checkExpressionResult';
 
 /**
  * This executed JS code inside a child process, so that the code
@@ -34,6 +35,7 @@ process.on('message', (msg) => {
         const args = [dayjs,jp,...msg.arguments];
         const fun = new Function(...argNames, code);
         const result = fun(...args);
+        checkExpressionResult(result);
         process.send({ result }, () => {
             process.exit();
         });

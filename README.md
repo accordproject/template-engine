@@ -238,6 +238,8 @@ const engine = new TemplateMarkInterpreter(template.getModelManager(), {}, undef
 The result is a `CompiledUserLogic`: a plain object that holds only strings, so it can be sent
 to a worker with `postMessage` and the interpreter created there.
 
+Formulas and conditions are synchronous. Returning a Promise, `NaN` or `Infinity` is an error.
+
 ## LLM providers
 
 The optional [LLM executor](docs/llm-executor.md) talks to providers through their official
