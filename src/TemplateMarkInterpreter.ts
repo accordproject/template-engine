@@ -761,16 +761,23 @@ export class TemplateMarkInterpreter {
 
         const errors: Array<{ propertyName: string, message: string }> = [];
         const templateClass = this.templateClass;
-        const guardBlockPaths: Map<string, string> = new Map();
+        const guardBlockPaths: Map<string, string[]> = new Map();
+        const addGuardPath = (name: string, path: string) => {
+            const paths = guardBlockPaths.get(name) ?? [];
+            paths.push(path);
+            guardBlockPaths.set(name, paths);
+        };
 
         traverse(templateMark).forEach(function (node: any) {
             if (!node || typeof node !== 'object' || !node.$class) return;
 
             const currentPath = this.path.join('/');
-            if (OPTIONAL_DEFINITION_RE.test(node.$class) ||
-                CONDITIONAL_DEFINITION_RE.test(node.$class) ||
-                WITH_DEFINITION_RE.test(node.$class)) {
-                guardBlockPaths.set(node.name, currentPath);
+            if (OPTIONAL_DEFINITION_RE.test(node.$class)) {
+                addGuardPath(node.name, `${currentPath}/whenSome`);
+            } else if (CONDITIONAL_DEFINITION_RE.test(node.$class)) {
+                addGuardPath(node.name, `${currentPath}/whenTrue`);
+            } else if (WITH_DEFINITION_RE.test(node.$class)) {
+                addGuardPath(node.name, currentPath);
             }
             if (VARIABLE_DEFINITION_RE.test(node.$class) ||
                 ENUM_VARIABLE_DEFINITION_RE.test(node.$class) ||
@@ -780,9 +787,9 @@ export class TemplateMarkInterpreter {
                     try {
                         const property = templateClass.getProperty(propName);
                         if (property && property.isOptional()) {
-                            const guardPath = guardBlockPaths.get(propName);
-                            const isGuarded = guardPath !== undefined &&
-                                (currentPath === guardPath || currentPath.startsWith(guardPath + '/'));
+                           const guardPaths = guardBlockPaths.get(propName) ?? [];
+                               const isGuarded = guardPaths.some((guardPath) =>
+                                  currentPath === guardPath || currentPath.startsWith(guardPath + '/'));
                             if (!isGuarded) {
                                 errors.push({
                                     propertyName: propName,
