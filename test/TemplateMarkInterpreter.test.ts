@@ -533,6 +533,72 @@ concept TemplateData {
         });
     });
 
+    // Regression for https://github.com/accordproject/template-engine/issues/314.
+    describe('with blocks stay in the surrounding text', () => {
+        const NS = 'test@1.0.0';
+        const MODEL = `namespace ${NS}
+concept Address {
+    o String street
+    o String city
+}
+concept Company {
+    o String name
+    o Address address
+}
+@template
+concept TemplateData {
+    o Address address
+    o Company company
+    o Company buyer optional
+    o Company[] sellers
+}`;
+        const address = (street: string, city: string) => ({ $class: `${NS}.Address`, street, city });
+        const company = (name: string, city: string) => ({ $class: `${NS}.Company`, name, address: address('1 High St', city) });
+        const DATA = {
+            $class: `${NS}.TemplateData`,
+            address: address('5 Rue A', 'Paris'),
+            company: company('Acme', 'Rome'),
+            buyer: company('Bolt', 'Oslo'),
+            sellers: [company('Coil', 'Lima'), company('Dyno', 'Cairo')]
+        };
+
+        async function draft(content: string): Promise<any> {
+            const modelManager = new ModelManager();
+            modelManager.addCTOModel(MODEL);
+            const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate({ content }, modelManager, 'contract');
+            return (await new TemplateMarkInterpreter(modelManager, {}).generate(templateMark, DATA)).toJSON();
+        }
+
+        test.each<[string, string, string]>([
+            ['in a sentence', 'We ship to {{#with address}}{{street}}, {{city}}{{/with}} today.', 'We ship to 5 Rue A, Paris today.'],
+            ['in a heading', '# Ship to {{#with address}}{{city}}{{/with}} today', 'Ship to Paris today\n===='],
+            ['in another with block', 'Sold by {{#with company}}{{name}} ({{#with address}}{{city}}{{/with}}){{/with}} today.', 'Sold by Acme (Rome) today.'],
+            ['in an optional block', 'Sold {{#optional buyer}}to {{#with address}}{{city}}{{/with}} only{{else}}{{/optional}} today.', 'Sold to Oslo only today.'],
+            ['in a list item', '{{#ulist sellers}}\n- From {{#with address}}{{city}}{{/with}} today\n{{/ulist}}', '-  From Lima today\n-  From Cairo today'],
+            ['when empty', 'A {{#with address}}{{/with}} b.', 'A  b.'],
+            ['on consecutive lines', '{{#with address}}{{city}}{{/with}}\n{{#with company}}{{name}}{{/with}}', 'Paris\nAcme'],
+        ])('%s', async (_, content, expected) => {
+            expect(await transform(await draft(content), 'ciceromark', ['markdown'], {}, {})).toBe(expected);
+        });
+
+        test('leaves no with block or extra paragraph in the agreement', async () => {
+            const agreement = await draft('We ship to {{#with address}}{{city}}{{/with}} today.');
+            const sentence = agreement.nodes[0].nodes[0];
+            expect(sentence.$class).toBe(`${CommonMarkModel.NAMESPACE}.Paragraph`);
+            expect(sentence.nodes.map((node: any) => node.text ?? node.value)).toEqual(['We ship to ', 'Paris', ' today.']);
+        });
+
+        // the model allows a block without nodes; the markdown parser always adds an empty array
+        test('drafts nothing for a with block that has no nodes', async () => {
+            const modelManager = new ModelManager();
+            modelManager.addCTOModel(MODEL);
+            const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate({ content: 'A {{#with address}}{{/with}} b.' }, modelManager, 'contract');
+            delete templateMark.nodes[0].nodes[0].nodes[1].nodes;
+            const agreement = (await new TemplateMarkInterpreter(modelManager, {}).generate(templateMark, DATA)).toJSON();
+            expect(agreement.nodes[0].nodes[0].nodes.map((node: any) => node.text)).toEqual(['A ', ' b.']);
+        });
+    });
+
     // Regression for https://github.com/accordproject/template-engine/issues/233.
     // checkTypes() validates the input TemplateMark, so its error must not use the
     // "Generated invalid agreement" wording that belongs to validateCiceroMark().

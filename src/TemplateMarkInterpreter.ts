@@ -468,6 +468,17 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
     // traverse the templatemark, creating an output agreementmark tree
     return traverse(templateMark).map(function (context: any) {
         let stopHere = false;
+
+        // Replace each {{#with}} block with its children, so that it doesn't split the surrounding
+        // text. This runs after the children are drafted, because their values are looked up by a
+        // path that includes the block.
+        if (Array.isArray(context)) {
+            const isWith = context.map(node => WITH_DEFINITION_RE.test(node?.$class));
+            if (isWith.includes(true)) {
+                this.after(nodes => this.update(nodes.flatMap((node: any, n: number) => isWith[n] ? node.nodes ?? [] : [node])));
+            }
+        }
+
         if (typeof context === 'object' && context.$class && typeof context.$class === 'string') {
             const nodeClass = context.$class as string;
 
@@ -484,18 +495,9 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                 delete context.elementType;
             }
 
-            // convert a WithDefinition to a Paragraph in the output
-            // not 100% sure we want to do that ... we may need to process
-            // the child variable nodes and reparent them?
-            if (WITH_DEFINITION_RE.test(nodeClass)) {
-                context.$class = `${CommonMarkModel.NAMESPACE}.Paragraph`;
-                delete context.name;
-                delete context.elementType;
-            }
-
             // add a 'value' property to FormulaDefinition
             // with the result of evaluating the JS code
-            else if (FORMULA_DEFINITION_RE.test(nodeClass)) {
+            if (FORMULA_DEFINITION_RE.test(nodeClass)) {
                 if (context.code) {
                     const result = userCodeResults[this.path.join('/')];
                     if (result === undefined) {
