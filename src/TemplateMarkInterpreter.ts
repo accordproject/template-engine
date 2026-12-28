@@ -19,7 +19,7 @@ import traverse from 'traverse';
 import { isBrowser } from 'browser-or-node';
 import os from 'os';
 
-import { ClassDeclaration, Factory, Introspector, ModelManager, Serializer } from '@accordproject/concerto-core';
+import { ClassDeclaration, Factory, Introspector, ModelManager, Relationship, Serializer } from '@accordproject/concerto-core';
 import { getDrafter } from './drafting';
 import { TemplateMarkModel, CommonMarkModel, CiceroMarkModel, ConcertoMetaModel } from '@accordproject/markdown-common';
 import { ModelUtil } from '@accordproject/concerto-core';
@@ -168,11 +168,14 @@ function isScalarType(modelManager: ModelManager | undefined, elementType: strin
 /**
  * Finds the drafter for an element type. Enums are drafted as strings, and scalar
  * declarations (e.g. `scalar Name extends String`) as the primitive they extend.
+ * Relationships are drafted as the identifier of the resource they point to.
+ * @param {ModelManager} modelManager the model manager used to resolve relationships
  * @param {Introspector} introspector the introspector used to resolve the type
- * @param {string} [elementType] the fully-qualified element type
+ * @param {string | undefined} elementType the fully-qualified element type
+ * @param {*} value the value to draft
  * @returns {*} the drafter, or null if the type has none
  */
-function getElementDrafter(introspector: Introspector, elementType: string | undefined) {
+function getElementDrafter(modelManager: ModelManager, introspector: Introspector, elementType: string | undefined, value: unknown): ReturnType<typeof getDrafter> {
     if (!elementType) {
         return null;
     }
@@ -185,6 +188,10 @@ function getElementDrafter(introspector: Introspector, elementType: string | und
     }
     if (type.isScalarDeclaration()) {
         return getDrafter((type as any).getType());
+    }
+    if (typeof value === 'string') {
+        // the data is valid, so a string where the model has a class is a relationship URI
+        return (uri: string) => Relationship.fromURI(modelManager, uri, type.getNamespace(), type.getName()).getIdentifier();
     }
     return getDrafter(elementType);
 }
@@ -543,8 +550,8 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                     }
                     else {
                         context.$class = `${CommonMarkModel.NAMESPACE}.Text`;
-                        const drafter = getElementDrafter(introspector, context.elementType);
                         context.text = joinList(arrayData.map(arrayItem => {
+                            const drafter = getElementDrafter(modelManager, introspector, context.elementType, arrayItem);
                             return drafter ? drafter(arrayItem, context.format) : arrayItem as string;
                         }), context, options);
                         delete context.elementType;
@@ -582,14 +589,14 @@ async function generateAgreement(modelManager: ModelManager, clauseLibrary: obje
                     else {
                         // convert the value to a string, optionally using the formatter
                         const variableValue = variableValues[0];
-                        const drafter = getElementDrafter(introspector, context.elementType);
+                        const drafter = getElementDrafter(modelManager, introspector, context.elementType, variableValue);
                         context.value = drafter ? drafter(variableValue, context.format) : JSON.stringify(variableValue) as string;
                     }
                 }
                 else {
                     // a list of enum values or primitives brings us here
                     const variableValue = data;
-                    const drafter = getElementDrafter(introspector, context.elementType);
+                    const drafter = getElementDrafter(modelManager, introspector, context.elementType, variableValue);
                     context.value = drafter ? drafter(variableValue, context.format) : JSON.stringify(variableValue) as string;
                 }
             }
