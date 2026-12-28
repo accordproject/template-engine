@@ -255,3 +255,33 @@ describe('javascript evaluator request deadlines', () => {
         expect(evaluator.workers).toHaveLength(0);
     });
 });
+
+describe('expression results that cannot be drafted', () => {
+    const request = (code: string) => ({ code, argumentNames: [], arguments: [] });
+    const promise = 'returned a Promise';
+    const nonFinite = 'not a finite number';
+
+    test.each([
+        ['return 1 / 0;', nonFinite],
+        ['return 0 / 0;', nonFinite],
+        ['return Promise.resolve(1);', promise],
+        ['return Promise.reject(new Error("no rate"));', promise],
+    ])('rejects "%s" in process and in a child process', async (code, message) => {
+        await expect(javaScriptEvaluator.evalDangerously(request(code)))
+            .rejects.toMatchObject({ message: expect.stringContaining(message) });
+        await expect(javaScriptEvaluator.evalChildProcess(request(code)))
+            .rejects.toMatchObject({ code: 1, result: { message: expect.stringContaining(message) } });
+    });
+
+    test('handles the rejection of a returned promise', async () => {
+        const then = jest.fn();
+        await expect(javaScriptEvaluator.evalDangerously({ code: 'return value;', argumentNames: ['value'], arguments: [{ then }] }))
+            .rejects.toMatchObject({ message: expect.stringContaining(promise) });
+        expect(then).toHaveBeenCalledWith(undefined, expect.any(Function));
+    });
+
+    test.each([0, -1.5, '', 'NaN', false, null, undefined, [], { then: 'not a function' }])('passes %j through', async (value) => {
+        await expect(javaScriptEvaluator.evalDangerously({ code: 'return value;', argumentNames: ['value'], arguments: [value] }))
+            .resolves.toMatchObject({ result: value });
+    });
+});

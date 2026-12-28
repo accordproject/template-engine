@@ -90,13 +90,14 @@ function usesUserLogic(expression: string, userLogic: CompiledUserLogic | undefi
  * @param {*} clauseLibrary the clause library
  * @param {*} data the contract data
  * @param {string} fn the JS function (including header)
+ * @param {string} label names the formula or condition in an error message
  * @param {CompiledUserLogic} userLogic the compiled logic/logic.ts, whose prelude is spliced
  *   into the formula function body when the expression references one of its helpers
  *   (e.g. `monthlyPaymentFormula`), so they are in scope.
  * @param {GenerationOptions} options the generation options
  * @returns {object} the result of evaluating the expression against the data
  */
-async function evaluateJavaScript(clauseLibrary: object, data: TemplateData, fn: string, userLogic: CompiledUserLogic | undefined, options?: GenerationOptions): Promise<EvalResponse> {
+async function evaluateJavaScript(clauseLibrary: object, data: TemplateData, fn: string, label: string, userLogic: CompiledUserLogic | undefined, options?: GenerationOptions): Promise<EvalResponse> {
     if (options?.disableJavaScriptEvaluation) {
         throw new Error('JavaScript evaluation is disabled.');
     }
@@ -135,7 +136,7 @@ async function evaluateJavaScript(clauseLibrary: object, data: TemplateData, fn:
         }
     }
     catch (err) {
-        throw new Error(`Caught error ${JSON.stringify(err)} evaluating ${expression} with arguments ${JSON.stringify(functionArgValues)}`);
+        throw new Error(`Caught error ${JSON.stringify(err)} evaluating ${label}: ${expression} with arguments ${JSON.stringify(functionArgValues)}`);
     }
 }
 
@@ -281,7 +282,7 @@ async function evaluateUserCode(clauseLibrary: object, templateMark: object, dat
             if (FORMULA_DEFINITION_RE.test(nodeClass)) {
                 if (context.code) {
                     checkCode(context.code);
-                    const evalResponse = await evaluateJavaScript(clauseLibrary, data, context.code.contents, userLogic, options);
+                    const evalResponse = await evaluateJavaScript(clauseLibrary, data, context.code.contents, `formula '${context.name}'`, userLogic, options);
                     result[path.join('/')] = JSON.stringify(evalResponse.result);
                 }
                 else {
@@ -291,7 +292,7 @@ async function evaluateUserCode(clauseLibrary: object, templateMark: object, dat
             else if (CONDITIONAL_DEFINITION_RE.test(nodeClass) || CLAUSE_DEFINITION_RE.test(nodeClass)) {
                 if (context.condition) {
                     checkCode(context.condition);
-                    const evalResponse = await evaluateJavaScript(clauseLibrary, data, context.condition.contents, userLogic, options);
+                    const evalResponse = await evaluateJavaScript(clauseLibrary, data, context.condition.contents, `condition of '${context.name}'`, userLogic, options);
                     result[path.join('/')] = JSON.stringify(evalResponse.result);
                 }
             }

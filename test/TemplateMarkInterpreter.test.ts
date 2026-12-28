@@ -3,6 +3,7 @@ import { CommonMarkModel, CommonMarkTransformer } from '@accordproject/markdown-
 import { transform } from '@accordproject/markdown-transform';
 import { TemplateCompilationError, TemplateMarkInterpreter } from '../src';
 import { TemplateMarkTransformer } from '@accordproject/markdown-template';
+import { compileUserLogic } from '../src/UserLogic';
 import { readFileSync, readdirSync } from 'fs';
 import * as path from 'path';
 
@@ -559,5 +560,79 @@ concept TemplateData {
         expect(err).toBeInstanceOf(Error);
         expect(err.message).toContain('Invalid TemplateMark');
         expect(err.message).not.toContain('Generated invalid agreement');
+    });
+});
+
+// https://github.com/accordproject/template-engine/issues/320
+describe('formula and condition results that cannot be drafted', () => {
+    jest.setTimeout(30000);
+    const NS = 'test@1.0.0';
+    const modelManager = new ModelManager();
+    modelManager.addCTOModel(`namespace ${NS}
+concept Penalty {
+    o Double amount
+}
+@template
+concept TemplateData {
+    o Double total
+    o Integer count
+    o Penalty penalty
+}`);
+    const data = {
+        $class: `${NS}.TemplateData`,
+        total: 100,
+        count: 0,
+        penalty: { $class: `${NS}.Penalty`, amount: 5 }
+    };
+    const clause = 'Start.\n\n{{#clause penalty condition="return isLate()"}}\nPENALTY APPLIES\n{{/clause}}';
+
+    async function draft(content: string, logic?: string, values = data, childProcessJavaScriptEvaluation = false) {
+        const templateMark = new TemplateMarkTransformer().fromMarkdownTemplate({ content }, modelManager, 'contract');
+        const userLogic = logic ? await compileUserLogic(modelManager, `${NS}.TemplateData`, logic) : undefined;
+        const engine = new TemplateMarkInterpreter(modelManager, {}, undefined, userLogic);
+        const result = await engine.generate(templateMark, values, { childProcessJavaScriptEvaluation });
+        return JSON.stringify(result.toJSON());
+    }
+
+    test.each([['Infinity', 100], ['-Infinity', -100], ['NaN', 0]])('rejects a formula that returns %s', async (shown, total) => {
+        await expect(draft('Each pays {{% return total / count %}}.', undefined, { ...data, total }))
+            .rejects.toThrow(`returned ${shown}, which is not a finite number`);
+    });
+
+    test('rejects a formula that returns a Promise', async () => {
+        await expect(draft('Fee: {{% return Promise.resolve(250) %}}.')).rejects.toThrow('returned a Promise');
+    });
+
+    test('rejects a clause condition that calls an async helper', async () => {
+        await expect(draft(clause, 'async function isLate() { return false; }')).rejects.toThrow('returned a Promise');
+    });
+
+    test('rejects an if condition that calls an async helper', async () => {
+        const content = '{{#if total condition="return isLate()"}}LATE{{else}}ON TIME{{/if}}';
+        await expect(draft(content, 'async function isLate() { return false; }')).rejects.toThrow('returned a Promise');
+    });
+
+    test('names the formula in the error', async () => {
+        await expect(draft('Fee: {{% return Promise.resolve(250) %}}.'))
+            .rejects.toThrow(/evaluating formula 'formula_\w+':/);
+    });
+
+    test.each([
+        ['clause', clause, 'penalty'],
+        ['if', '{{#if total condition="return isLate()"}}LATE{{/if}}', 'total']
+    ])('names the %s condition in the error', async (_kind, content, name) => {
+        await expect(draft(content, 'async function isLate() { return false; }'))
+            .rejects.toThrow(`evaluating condition of '${name}':`);
+    });
+
+    test('still omits the clause when a synchronous helper returns false', async () => {
+        await expect(draft(clause, 'function isLate() { return false; }')).resolves.not.toContain('PENALTY APPLIES');
+    });
+
+    test('rejects them in child process evaluation too', async () => {
+        await expect(draft('Each pays {{% return total / count %}}.', undefined, data, true))
+            .rejects.toThrow('not a finite number');
+        await expect(draft('Fee: {{% return Promise.resolve(250) %}}.', undefined, data, true))
+            .rejects.toThrow('returned a Promise');
     });
 });

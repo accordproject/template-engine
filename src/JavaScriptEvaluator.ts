@@ -19,6 +19,7 @@ import jp from 'jsonpath';
 import dayjs from 'dayjs';
 import { EventEmitter } from 'node:events';
 import path from 'path';
+import { checkExpressionResult } from './checkExpressionResult';
 
 export type EvalOptions = {
     timeout: number // timeout in milliseconds for this eval request
@@ -117,6 +118,7 @@ export class JavaScriptEvaluator {
                 if(!request.templateLogic) {
                     const fun = new Function(...['dayjs', 'jp', ...request.argumentNames], request.code);
                     result = fun(...[dayjs, jp, ...request.arguments]);
+                    checkExpressionResult(result);
                     const end = new Date().getTime();
                     resolve({ result, elapsed: end - start });
                 }
