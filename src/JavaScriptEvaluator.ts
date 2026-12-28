@@ -175,6 +175,10 @@ export class JavaScriptEvaluator {
     async evalChildProcess(request: EvalRequest, options: EvalOptions = { timeout: 10000 }): Promise<EvalResponse> {
         // console.log('Workers count: ' + this.workers.length);
         return new Promise((resolve, reject) => {
+            if (!Number.isFinite(options.timeout) || options.timeout <= 0) {
+                reject(new TypeError(`Invalid timeout: ${options.timeout}`));
+                return;
+            }
             const now = new Date().getTime();
             const workItem: WorkItem = {
                 startTime: now,
@@ -232,7 +236,7 @@ export class JavaScriptEvaluator {
             if (!child_process.fork) {
                 reject({ message: 'Cannot use evalChildProcess because child_process.fork is not defined.' });
             }
-            // on timeout will send SIGTERM
+            // on timeout will send SIGKILL
             const workerPath = this.getWorkerPath();
             // console.debug(`Worker path: ${workerPath}`);
             const start = new Date().getTime();
@@ -241,7 +245,8 @@ export class JavaScriptEvaluator {
                 reject({ timeout: true, starvation: true, elapsed: start - work.startTime });
                 return;
             }
-            const worker = child_process.fork(workerPath, { timeout, env: {} });
+            // SIGKILL cannot be caught or ignored by the evaluated code
+            const worker = child_process.fork(workerPath, { timeout, killSignal: 'SIGKILL', env: {} });
             if (worker.pid === undefined || worker.pid === null) {
                 throw new Error('Failed to fork child process');
             }
@@ -274,22 +279,22 @@ export class JavaScriptEvaluator {
             // settle on 'close' rather than 'exit': 'exit' can fire before the
             // worker's final IPC message is delivered, whereas 'close' waits for
             // the IPC channel to close, so any result has been received by then.
-            worker.on('close', (code: any) => {
+            worker.on('close', (code: any, signal: any) => {
                 this.workers = this.workers.filter((w: ChildProcess) => w.pid !== worker.pid);
                 const end = new Date().getTime();
-                if (expiredBeforeSend || code === null || (code === 0 && resultReceived && end >= work.expireTime)) {
+                if (expiredBeforeSend || worker.killed || (code === 0 && resultReceived && end >= work.expireTime)) {
                     reject({ timeout: true, elapsed: end - start });
                 }
                 else if (code === 0 && resultReceived) {
                     resolve({ ...result, elapsed: end - start });
                 } else {
-                    // result is absent when user code exits the process before replying.
-                    reject({ code, result, elapsed: end - start });
+                    // crashed, killed externally, or exited before replying
+                    reject({ code, signal, result, elapsed: end - start });
                 }
             });
             expiredBeforeSend = new Date().getTime() >= work.expireTime;
             if (expiredBeforeSend) {
-                worker.kill();
+                worker.kill('SIGKILL');
                 return;
             }
             worker.send(work.request);
