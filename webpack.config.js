@@ -81,6 +81,10 @@ module.exports = {
         new webpack.IgnorePlugin({
             resourceRegExp: /^(openai|groq-sdk|@anthropic-ai\/sdk|@openrouter\/sdk|@google\/genai|@mistralai\/mistralai)(\/.*)?$/,
         }),
+        // The template logic sandbox (#228) is opt-in, and quickjs-emscripten is an optional
+        // peer dependency loaded the same way: browser consumers that turn the sandbox on
+        // pass `sandbox: { loadQuickJS: () => import('quickjs-emscripten') }`.
+        new webpack.IgnorePlugin({ resourceRegExp: /^quickjs-emscripten(\/.*)?$/ }),
         new webpack.BannerPlugin(
             `Accord Project Template Engine v${packageJson.version} — browser build\n` +
             'Licensed under the Apache License, Version 2.0'
