@@ -247,9 +247,10 @@ await processor.trigger(data, request, state, now); // throws a SandboxFault on 
 - **What the limits don't cover.** QuickJS checks the deadline between steps of the logic, not
   inside a built-in function, so one long built-in call, such as `Array.prototype.indexOf`
   on an object with a huge `length`, can still block the thread. It also checks only once every
-  10,000 calls or loop turns, so many shorter built-in calls can overrun the deadline by
-  several seconds. A host that runs templates it doesn't trust should run the engine in a
-  worker or a child process, and end that from outside.
+  10,000 calls or loop turns, so many shorter built-in calls can overrun the deadline too,
+  by more than ten seconds when each call scans a large array. A host that runs templates it
+  doesn't trust should run the engine in a worker or a child process, and end that from
+  outside.
   A step that catches a memory or stack error can also still commit, because QuickJS doesn't
   report those errors to the host.
 - **Logging.** `console.log` and the other `console` methods that logic can use exist, but do nothing.
