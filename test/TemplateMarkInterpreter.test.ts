@@ -560,12 +560,12 @@ concept TemplateData {
         expect(err.message).toContain('Invalid TemplateMark');
         expect(err.message).not.toContain('Generated invalid agreement');
     });
-});
     describe('issue #318: optional guard paths for nested guards and else branches', () => {
         const MODEL = `namespace test@1.0.0
 @template
 concept TemplateData {
     o String name optional
+    o Integer age optional
 }`;
 
         function parseTemplate(templateMarkup: string) {
@@ -607,4 +607,17 @@ concept TemplateData {
             );
             expect(() => engine.checkTypes(templateMarkDom)).toThrow('Optional properties used without guards: name');
         });
+
+        test('allows another guarded optional property inside an else branch', async () => {
+            const { engine, templateMarkDom } = parseTemplate(
+                '{{#if name}}Has name{{else}}{{#if age}}Age: {{age}}{{/if}}{{/if}}'
+            );
+            expect(() => engine.checkTypes(templateMarkDom)).not.toThrow();
+            const result = await engine.generate(templateMarkDom, {
+                $class: 'test@1.0.0.TemplateData',
+                age: 30
+            });
+            expect(result).toBeDefined();
+        });
     });
+});

@@ -788,12 +788,12 @@ export class TemplateMarkInterpreter {
                         const property = templateClass.getProperty(propName);
                         if (property && property.isOptional()) {
                            const guardPaths = guardBlockPaths.get(propName) ?? [];
-                               const isGuarded = guardPaths.some((guardPath) =>
-                                  currentPath === guardPath || currentPath.startsWith(guardPath + '/'));
-                            if (!isGuarded) {
-                                errors.push({
-                                    propertyName: propName,
-                                    message: `Optional property '${propName}' is used without a guard. Wrap it in {{#optional ${propName}}}...{{/optional}} or {{#if ${propName}}}...{{/if}}.`
+                           const isGuarded = guardPaths.some((guardPath) =>
+                                 currentPath === guardPath || currentPath.startsWith(guardPath + '/'));
+                        if (!isGuarded) {
+                                      errors.push({
+                                      propertyName: propName,
+                                      message: `Optional property '${propName}' is used without a guard. Wrap it in {{#optional ${propName}}}...{{/optional}} or {{#if ${propName}}}...{{/if}}.`
                                 });
                             }
                         }
