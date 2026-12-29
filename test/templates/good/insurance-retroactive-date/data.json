@@ -1,5 +1,5 @@
 {
     "$class": "insurance@1.0.0.RetroactiveDate",
-    "dataProtectionExtension" : "2018-05-23",
-    "legionellaExtension" : "2021-01-01"
+    "dataProtectionExtension" : "2018-05-23T00:00:00.000Z",
+    "legionellaExtension" : "2021-01-01T00:00:00.000Z"
   } 
