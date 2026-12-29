@@ -560,4 +560,64 @@ concept TemplateData {
         expect(err.message).toContain('Invalid TemplateMark');
         expect(err.message).not.toContain('Generated invalid agreement');
     });
+    describe('issue #318: optional guard paths for nested guards and else branches', () => {
+        const MODEL = `namespace test@1.0.0
+@template
+concept TemplateData {
+    o String name optional
+    o Integer age optional
+}`;
+
+        function parseTemplate(templateMarkup: string) {
+            const modelManager = new ModelManager();
+            modelManager.addCTOModel(MODEL, 'test.cto');
+            const engine = new TemplateMarkInterpreter(modelManager, {});
+            const transformer = new TemplateMarkTransformer();
+            const templateMarkDom = transformer.fromMarkdownTemplate(
+                { content: templateMarkup },
+                modelManager,
+                'contract',
+                { verbose: false }
+            );
+            return { engine, templateMarkDom };
+        }
+
+        test('allows outer guard to remain active after a nested guard closes', async () => {
+            const { engine, templateMarkDom } = parseTemplate(
+                '{{#if name}}Outer {{#if name}}Inner {{name}}{{/if}} Still outer {{name}}{{/if}}'
+            );
+            expect(() => engine.checkTypes(templateMarkDom)).not.toThrow();
+            const result = await engine.generate(templateMarkDom, {
+                $class: 'test@1.0.0.TemplateData',
+                name: 'Alice'
+            });
+            expect(result).toBeDefined();
+        });
+
+        test('rejects unguarded optional property in ConditionalDefinition else (whenFalse) branch', () => {
+            const { engine, templateMarkDom } = parseTemplate(
+                '{{#if name}}Has: {{name}}{{else}}Missing: {{name}}{{/if}}'
+            );
+            expect(() => engine.checkTypes(templateMarkDom)).toThrow('Optional properties used without guards: name');
+        });
+
+        test('rejects unguarded optional property in OptionalDefinition whenNone branch', () => {
+            const { engine, templateMarkDom } = parseTemplate(
+                '{{#optional name}}Has: {{this}}{{else}}Missing: {{name}}{{/optional}}'
+            );
+            expect(() => engine.checkTypes(templateMarkDom)).toThrow('Optional properties used without guards: name');
+        });
+
+        test('allows another guarded optional property inside an else branch', async () => {
+            const { engine, templateMarkDom } = parseTemplate(
+                '{{#if name}}Has name{{else}}{{#if age}}Age: {{age}}{{/if}}{{/if}}'
+            );
+            expect(() => engine.checkTypes(templateMarkDom)).not.toThrow();
+            const result = await engine.generate(templateMarkDom, {
+                $class: 'test@1.0.0.TemplateData',
+                age: 30
+            });
+            expect(result).toBeDefined();
+        });
+    });
 });
