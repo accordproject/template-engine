@@ -76,6 +76,7 @@ describe('PreciseAmount Drafter', () => {
 
     test('should truncate or pad decimals to the precision in the format', () => {
         const amount = { unscaledValue: '123456', unit: { scale: 2, code: 'USD' } };
+        expect(preciseAmountDrafter(amount, '0.0 CCC')).toBe('1234.5 USD');
         expect(preciseAmountDrafter(amount, '0.000 CCC')).toBe('1234.560 USD');
         expect(preciseAmountDrafter(amount, '0,0.000 CCC')).toBe('1,234.560 USD');
     });

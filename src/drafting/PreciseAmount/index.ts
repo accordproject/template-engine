@@ -129,7 +129,7 @@ function preciseAmountFormatDrafter(value:PreciseAmount,format:MonetaryAmountFor
                 if (gSep1 !== undefined) {
                     return formatAmount(gSep1, gSep2, gDigits);
                 }
-                return sDigits.length >= 2
+                return sDigits.length >= 2 || sSep === '.'
                     ? formatAmount('', sSep, sDigits)
                     : formatAmount(sSep, '', '');
             }
