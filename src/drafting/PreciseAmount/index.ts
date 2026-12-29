@@ -74,9 +74,9 @@ function preciseAmountFormatDrafter(value:PreciseAmount,format:MonetaryAmountFor
     const strValue = reconstructDecimalString(value.unscaledValue, value.unit.scale);
     const formatWithTokens = replaceCurrencyTokens(format, value.unit.code);
 
-    return formatWithTokens.replace(/0(.)0((.)(0+))?/gi, function(_a,sep1,_b,sep2,digits){
+    const formatAmount = (sep1: string, sep2: string, digits: string): string => {
         const len = digits ? digits.length : 0;
-        
+
         const parts = strValue.split('.');
         let integerPart = parts[0];
         let decimalPart = parts.length > 1 ? parts[1] : '';
@@ -104,10 +104,12 @@ function preciseAmountFormatDrafter(value:PreciseAmount,format:MonetaryAmountFor
             integerPart = integerPart.substring(1);
         }
 
-        // Apply grouping (sep1)
-        while (integerPart.length > 3) {
-            res = sep1 + integerPart.substring(integerPart.length - 3) + res;
-            integerPart = integerPart.substring(0, integerPart.length - 3);
+        // Apply grouping (sep1), only when the format has a grouping separator
+        if (sep1) {
+            while (integerPart.length > 3) {
+                res = sep1 + integerPart.substring(integerPart.length - 3) + res;
+                integerPart = integerPart.substring(0, integerPart.length - 3);
+            }
         }
         res = integerPart + res;
 
@@ -116,7 +118,24 @@ function preciseAmountFormatDrafter(value:PreciseAmount,format:MonetaryAmountFor
         }
 
         return res;
-    });
+    };
+
+    // Only match a standalone `0` when no compound numeric pattern exists,
+    // so literal `0`s in surrounding text (e.g. `0,0.00 (0 days)`) stay intact.
+    if (/0[^0]0+[^0]0+|0[^0]0+/.test(formatWithTokens)) {
+        return formatWithTokens.replace(
+            /0([^0])(?:0+)([^0])(0+)|0([^0])(0+)/gi,
+            (_a, gSep1, gSep2, gDigits, sSep, sDigits) => {
+                if (gSep1 !== undefined) {
+                    return formatAmount(gSep1, gSep2, gDigits);
+                }
+                return sDigits.length >= 2
+                    ? formatAmount('', sSep, sDigits)
+                    : formatAmount(sSep, '', '');
+            }
+        );
+    }
+    return formatWithTokens.replace(/(?<![0-9])0(?![0-9])/gi, () => formatAmount('', '', ''));
 }
 
 /**

@@ -58,6 +58,41 @@ describe('PreciseAmount Drafter', () => {
         expect(preciseAmountDrafter(amount, 'K 0,0.00 CCC')).toBe('$ 1,234.00 USD');
     });
 
+    test('should format PreciseAmount with a decimal-only format', () => {
+        const amount = { unscaledValue: '1234', unit: { scale: 2, code: 'USD' } };
+        expect(preciseAmountDrafter(amount, '0.00 CCC')).toBe('12.34 USD');
+    });
+
+    test('should keep all integer digits with a decimal-only format', () => {
+        const amount = { unscaledValue: '123456', unit: { scale: 2, code: 'USD' } };
+        expect(preciseAmountDrafter(amount, '0.00 CCC')).toBe('1234.56 USD');
+        expect(preciseAmountDrafter(amount, '0,00 CCC')).toBe('1234,56 USD');
+    });
+
+    test('should format a negative PreciseAmount with a decimal-only format', () => {
+        const amount = { unscaledValue: '-123456', unit: { scale: 2, code: 'USD' } };
+        expect(preciseAmountDrafter(amount, '0.00 CCC')).toBe('-1234.56 USD');
+    });
+
+    test('should truncate or pad decimals to the precision in the format', () => {
+        const amount = { unscaledValue: '123456', unit: { scale: 2, code: 'USD' } };
+        expect(preciseAmountDrafter(amount, '0.000 CCC')).toBe('1234.560 USD');
+        expect(preciseAmountDrafter(amount, '0,0.000 CCC')).toBe('1,234.560 USD');
+    });
+
+    test('should format integer-only PrecisAmount formats', () => {
+        const amount = { unscaledValue: '123400', unit: { scale: 2, code: 'USD' } };
+        expect(preciseAmountDrafter(amount, 'K 0 CCC')).toBe('$ 1234 USD');
+        expect(preciseAmountDrafter(amount, 'K 0,0 CCC')).toBe('$ 1,234 USD');
+    });
+
+    test('should not alter literal zeros in surrounding text', () => {
+        const amount = { unscaledValue: '123400', unit: { scale: 2, code: 'USD' } };
+        expect(preciseAmountDrafter(amount, '0,0.00 (0 days) CCC')).toBe(
+            '1,234.00 (0 days) USD'
+        );
+    });
+
     // --- Non-2 scale currencies ---
 
     test('JPY: scale 0 integer-only currency', () => {
