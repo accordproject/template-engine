@@ -147,6 +147,70 @@ describe('template archive processor', () => {
         expect(result).toContain('penalty multiplier of 26.25');
     });
 
+    describe('quotes in the template data', () => {
+        const MODEL = `namespace quotes@1.0.0
+import org.accordproject.contract@0.2.0.{Clause} from https://models.accordproject.org/accordproject/contract@0.2.0.cto
+scalar Term extends String
+asset Party identified by id {
+  o String id
+}
+@template
+asset TemplateModel extends Clause {
+  o String title
+  o Term term
+  o String note optional
+  o String[] items
+  --> Party party
+}`;
+        const GRAMMAR = [
+            'Title: {{title}}.',
+            'Term: {{term}}.',
+            'Note: {{#optional note}}{{this}}{{else}}none{{/optional}}.',
+            'Party: {{party}}.',
+            '{{#ulist items}}\n{{this}}\n{{/ulist}}',
+        ].join('\n\n');
+
+        async function draft(text: string, format: string): Promise<string> {
+            const tempDir = path.join(mkdtempSync(path.join(os.tmpdir(), 'template-engine-quotes-')), 'template');
+            cpSync('test/archives/no-logic-template', tempDir, { recursive: true });
+            writeFileSync(path.join(tempDir, 'model', 'model.cto'), MODEL);
+            writeFileSync(path.join(tempDir, 'text', 'grammar.tem.md'), GRAMMAR);
+            const template = await Template.fromDirectory(tempDir, {offline: true});
+            return new TemplateArchiveProcessor(template).draft({
+                $class: 'quotes@1.0.0.TemplateModel',
+                clauseId: 'c1',
+                title: text,
+                term: text,
+                note: text,
+                items: [text],
+                party: 'resource:quotes@1.0.0.Party#1',
+            }, format, {});
+        }
+
+        test.each([
+            'Acme Ltd, the "Supplier"',
+            '"Supplier" means Acme Ltd',
+            'the "Supplier" and its agents',
+            '"Supplier"',
+            '"',
+        ])('should keep the quotes in: %s', async (text) => {
+            const markdown = await draft(text, 'markdown');
+            expect(markdown).toContain(`Title: ${text}.`);
+            expect(markdown).toContain(`Term: ${text}.`);
+            expect(markdown).toContain(`Note: ${text}.`);
+            expect(markdown).toMatch(new RegExp(`^- +${text}$`, 'm'));
+
+            const html = await draft(text, 'html');
+            expect(html).toContain(`Title: ${text}.`);
+        });
+
+        test('should not add quotes to an empty string or a relationship', async () => {
+            const markdown = await draft('', 'markdown');
+            expect(markdown).toContain('Title: .');
+            expect(markdown).toContain('Party: resource:quotes@1.0.0.Party#1.');
+        });
+    });
+
     describe('compileUserLogicForDraft (#231)', () => {
         const data = {
             "$class": "io.clause.latedeliveryandpenalty@0.1.0.TemplateModel",
