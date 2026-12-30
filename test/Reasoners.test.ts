@@ -13,6 +13,7 @@
  */
 
 import { Template } from '@accordproject/cicero-core';
+import { ModelManager } from '@accordproject/concerto-core';
 import {
     AnthropicReasoner,
     LLMExecutor,
@@ -305,5 +306,73 @@ describe('reasoner SDK loading', () => {
             "The SDK loader supplied for the OpenAI provider failed to load 'openai': not available"
         );
         expect(loader).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('LLMExecutor schema normalization', () => {
+    test('stamps additionalProperties false inside anyOf branches for polymorphic fields', () => {
+        const mm = new ModelManager();
+        mm.addCTOModel(`namespace test@1.0.0
+            concept Meta { o String source }
+            abstract concept Item { o String name o Meta meta optional }
+            concept Book extends Item { o String isbn }
+            concept Pen extends Item { o String color }
+            transaction Req { o String id }
+            transaction Res { o Item item }`);
+        const fakeTemplate = {
+            getModelManager: () => mm,
+            getRequestTypes: () => ['test@1.0.0.Req'],
+            getResponseTypes: () => ['test@1.0.0.Res'],
+            getStateTypes: () => [],
+            getEmitTypes: () => [],
+            isStateful: () => false,
+            getMetadata: () => ({ getName: () => 't', getVersion: () => '1.0.0' }),
+            getTemplateModel: () => mm.getType('test@1.0.0.Req'),
+            getTemplate: () => 'test',
+        } as unknown as Template;
+
+        const executor = new LLMExecutor(fakeTemplate, {
+            mode: 'force',
+            provider: { provider: 'openai', apiKey: 'k', model: 'm', isStructuredOutputSupported: true },
+        }) as unknown as {
+            triggerSchema: {
+                properties: {
+                    result: {
+                        properties: {
+                            item: {
+                                anyOf: Array<{
+                                    title: string;
+                                    additionalProperties?: boolean;
+                                    properties?: { meta?: { additionalProperties?: boolean } };
+                                }>;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+
+        const branches = executor.triggerSchema.properties.result.properties.item.anyOf;
+        expect(branches.length).toBeGreaterThanOrEqual(2);
+        for (const branch of branches) {
+            expect(branch.additionalProperties).toBe(false);
+            if (branch.properties?.meta) {
+                expect(branch.properties.meta.additionalProperties).toBe(false);
+            }
+        }
+
+        // Validate real payloads against the generated anyOf schema
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const Ajv = require('ajv');
+        const ajv = new Ajv({ strict: false });
+        const validateItem = ajv.compile(executor.triggerSchema.properties.result.properties.item);
+        const validBook = {
+            $class: 'test@1.0.0.Book',
+            name: 'Dune',
+            isbn: '978-0441172719',
+            meta: { $class: 'test@1.0.0.Meta', source: 'catalog' },
+        };
+        expect(validateItem(validBook)).toBe(true);
+        expect(validateItem({ ...validBook, meta: { ...validBook.meta, unexpected: true } })).toBe(false);
     });
 });

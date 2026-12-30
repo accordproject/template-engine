@@ -85,6 +85,15 @@ function enforceAdditionalPropertiesFalse(schema: Record<string, any>): Record<s
   if (schema.items) {
     enforceAdditionalPropertiesFalse(schema.items);
   }
+  for (const key of ['anyOf', 'oneOf']) {
+    if (Array.isArray(schema[key])) {
+      for (const branch of schema[key]) {
+        if (branch && typeof branch === 'object') {
+          enforceAdditionalPropertiesFalse(branch);
+        }
+      }
+    }
+  }
   return schema;
 }
 
