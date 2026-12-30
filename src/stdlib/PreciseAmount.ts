@@ -31,7 +31,10 @@ export type PreciseAmountUnit = {
     $class?: string;
     /** For example `USD`, `JPY` or `ETH`. */
     code: string;
-    /** For example `iso4217`, when the code needs one to be unambiguous. */
+    /**
+     * The namespace of the code. The model's default is `iso4217`: Concerto fills
+     * it in on validation and `canonicalize` does too, but arithmetic does not.
+     */
     scheme?: string;
     /** For example a token contract address. */
     identifier?: string;
@@ -87,6 +90,8 @@ export class PreciseAmountError extends Error {
 const INTEGER = /^(0|-?[1-9][0-9]*)$/;
 const DECIMAL = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/;
 const MAX_SCALE = 1000;
+/** The default of `Unit.scheme` in org.accordproject.money@1.0.0. */
+const DEFAULT_SCHEME = 'iso4217';
 
 /**
  * 10 to the power `n`.
@@ -278,6 +283,10 @@ export function toDecimalString(amount: PreciseAmount): string {
 /**
  * Checks an amount and returns it in canonical form: the same value and
  * unit, with `unscaledValue` in its one valid spelling and no other fields.
+ * A missing scheme becomes the model's default, `iso4217`, as it does when
+ * Concerto validates the amount. This is the only operation that fills it in:
+ * call it on an amount that Concerto has not validated before combining it
+ * with one that it has.
  * Amounts keep their unit's scale, so trailing zeros are significant:
  * USD 1.50 is `{ unscaledValue: "150", unit: { scale: 2 } }`.
  * @param {PreciseAmount} amount - the amount
@@ -285,9 +294,8 @@ export function toDecimalString(amount: PreciseAmount): string {
  */
 export function canonicalize(amount: PreciseAmount): PreciseAmount {
     const value = unscaled(amount);
-    const unit: PreciseAmountUnit = { code: amount.unit.code, scale: amount.unit.scale };
+    const unit: PreciseAmountUnit = { code: amount.unit.code, scheme: amount.unit.scheme ?? DEFAULT_SCHEME, scale: amount.unit.scale };
     if (amount.unit.$class !== undefined) unit.$class = amount.unit.$class;
-    if (amount.unit.scheme !== undefined) unit.scheme = amount.unit.scheme;
     if (amount.unit.identifier !== undefined) unit.identifier = amount.unit.identifier;
     return make(value, unit, amount.$class);
 }
@@ -428,7 +436,8 @@ export function allocate(a: PreciseAmount, weights: string[]): PreciseAmount[] {
     if (parsed.some(w => w.value < 0n)) {
         throw new PreciseAmountError('INVALID_AMOUNT', 'allocation weights must not be negative');
     }
-    const scale = Math.max(...parsed.map(w => w.scale));
+    // not Math.max(...): spreading a very long list overflows the stack
+    const scale = parsed.reduce((max, w) => Math.max(max, w.scale), 0);
     const scaled = parsed.map(w => w.value * pow10(scale - w.scale));
     const total = scaled.reduce((sum, w) => sum + w, 0n);
     if (total === 0n) {

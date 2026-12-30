@@ -3328,7 +3328,55 @@
           "unscaledValue": "150",
           "unit": {
             "code": "USD",
+            "scheme": "iso4217",
             "scale": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "canonical-default-scheme",
+      "op": "canonicalize",
+      "args": [
+        {
+          "unscaledValue": "150",
+          "unit": {
+            "code": "USD",
+            "scale": 2
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "unscaledValue": "150",
+          "unit": {
+            "code": "USD",
+            "scheme": "iso4217",
+            "scale": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "canonical-keeps-scheme",
+      "op": "canonicalize",
+      "args": [
+        {
+          "unscaledValue": "1",
+          "unit": {
+            "code": "ETH",
+            "scheme": "slip44",
+            "scale": 18
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "unscaledValue": "1",
+          "unit": {
+            "code": "ETH",
+            "scheme": "slip44",
+            "scale": 18
           }
         }
       }

@@ -14,6 +14,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { ModelManager } from '@accordproject/concerto-core';
 import { readFileSync } from 'fs';
 import * as PreciseAmount from '../../src/stdlib/PreciseAmount';
 import { PreciseAmountError, ROUNDING_MODES } from '../../src/stdlib/PreciseAmount';
@@ -118,6 +119,52 @@ describe('PreciseAmount', () => {
             const unit = { code: 'USD', scale: 2 };
             expect(PreciseAmount.toDecimalString(PreciseAmount.fromDecimalString(text, unit))).toBe(text);
         }
+    });
+
+    test('allocates across a very long list of weights', () => {
+        const parts = PreciseAmount.allocate(usd('200001'), new Array(200000).fill('1'));
+        expect(parts).toHaveLength(200000);
+        expect(parts[0].unscaledValue).toBe('2');
+        expect(parts[1].unscaledValue).toBe('1');
+        expect(parts[199999].unscaledValue).toBe('1');
+    });
+
+    describe('Concerto round trip', () => {
+        const NS = 'org.accordproject.money@1.0.0';
+        // The declarations of PreciseAmount in https://models.accordproject.org/money@1.0.0.cto
+        const modelManager = new ModelManager();
+        modelManager.addCTOModel(`namespace ${NS}
+concept Unit {
+  o String code
+  o String scheme default="iso4217"
+  o String identifier optional
+  o Integer scale range=[0,]
+}
+scalar BigInteger extends String regex=/^(0|-?[1-9][0-9]*)$/
+concept PreciseAmount {
+  o BigInteger unscaledValue
+  o Unit unit
+}`);
+        const serializer = modelManager.getSerializer();
+        const roundTrip = (amount: any) => serializer.toJSON(serializer.fromJSON(amount)) as PreciseAmount.PreciseAmount;
+        const amount = (unit: object) => ({ $class: `${NS}.PreciseAmount`, unscaledValue: '150', unit: { $class: `${NS}.Unit`, scale: 2, ...unit } }) as PreciseAmount.PreciseAmount;
+
+        test.each([
+            ['no scheme', { code: 'USD' }],
+            ['the default scheme', { code: 'USD', scheme: 'iso4217' }],
+            ['another scheme and an identifier', { code: 'USDC', scheme: 'erc20', identifier: '0xa0b8' }],
+        ])('canonicalize gives the same amount as Concerto for %s', (_, unit) => {
+            const built = amount(unit);
+            const validated = roundTrip(built);
+            expect(PreciseAmount.canonicalize(built)).toEqual(validated);
+            expect(PreciseAmount.canonicalize(validated)).toEqual(validated);
+            expect(PreciseAmount.add(PreciseAmount.canonicalize(built), validated).unscaledValue).toBe('300');
+        });
+
+        test('arithmetic does not fill in the scheme itself', () => {
+            const built = amount({ code: 'USD' });
+            expect(() => PreciseAmount.add(built, roundTrip(built))).toThrow('UNIT_MISMATCH');
+        });
     });
 
     test('names the units it cannot mix', () => {

@@ -30,7 +30,7 @@ The value is `unscaledValue × 10^-scale`. USD 1234.50 is
   scale 2, never `"15"` at scale 1.
 - `canonicalize(amount)` checks an amount and keeps only the fields of the model
   (`$class`, `unscaledValue`, and the unit's `$class`, `code`, `scheme`, `identifier` and
-  `scale`). Serialised as RFC 8785 JSON, like the rest of a vector, the same amount then
+  `scale`). A missing `scheme` becomes the model's default, `iso4217`. Serialised as RFC 8785 JSON, like the rest of a vector, the same amount then
   has the same bytes on every engine.
 
 ## Units never mix
@@ -40,9 +40,19 @@ and `scale`. Anything else is a `UNIT_MISMATCH` error, including the same code w
 different scheme or token identifier. Converting between currencies takes a rate, which
 is a fact from the host, not something the arithmetic guesses.
 
-Write the scheme out, in lower case. The model's default is `iso4217`, and Concerto adds
-it when it validates an amount. An amount built in logic without a scheme, or with
-`ISO4217`, has a different unit from the validated amounts it is combined with.
+### Where the default scheme is filled in
+
+The model declares `o String scheme default="iso4217"`, so an amount without a scheme
+means `iso4217`. That is filled in at the boundary, never by the arithmetic:
+
+- **Concerto** does it when it validates an amount, so template data, requests and state
+  that went through Concerto already have a scheme.
+- **`canonicalize`** does the same for an amount Concerto has not seen, such as one built
+  in logic. `canonicalize(amount)` equals the canonical form of its Concerto round trip.
+
+Every other operation compares units as they are. Adding an amount without a scheme to a
+validated one is a `UNIT_MISMATCH` until it is canonicalized. Spell the scheme in lower
+case: `ISO4217` is a different scheme, and `canonicalize` does not change it.
 
 ## Rounding
 
