@@ -168,6 +168,28 @@ describe('PreciseAmount Drafter', () => {
         const amount = { unscaledValue: '2100000000000000', unit: { scale: 8, code: 'BTC' } };
         expect(preciseAmountDrafter(amount)).toBe('21000000.00000000 BTC');
     });
+
+    // --- Leading '+' sign ---
+
+    test('should handle leading + sign with scale 2 (two digits)', () => {
+        const amount = { unscaledValue: '+50', unit: { scale: 2, code: 'USD' } };
+        expect(preciseAmountDrafter(amount)).toBe('0.50 USD');
+    });
+
+    test('should handle leading + sign with scale 2 (single digit padding)', () => {
+        const amount = { unscaledValue: '+5', unit: { scale: 2, code: 'USD' } };
+        expect(preciseAmountDrafter(amount)).toBe('0.05 USD');
+    });
+
+    test('should handle leading + sign with scale 0 and custom format', () => {
+        const amount = { unscaledValue: '+100', unit: { scale: 0, code: 'USD' } };
+        expect(preciseAmountDrafter(amount, 'K 0,0.00 CCC')).toBe('$ 100.00 USD');
+    });
+
+    test('should handle leading + sign with grouping and decimals', () => {
+        const amount = { unscaledValue: '+123456', unit: { scale: 2, code: 'USD' } };
+        expect(preciseAmountDrafter(amount, 'K 0,0.00 CCC')).toBe('$ 1,234.56 USD');
+    });
 });
 
 
