@@ -79,9 +79,19 @@ export interface InitResponse<S extends RuntimeState = RuntimeState> extends Eng
 export type TemplateData = IContract|IClause;
 
 export abstract class TemplateLogic<T extends TemplateData, S extends RuntimeState = RuntimeState> {
-    abstract trigger(data: T, request: RuntimeRequest, state:S) : Promise<TriggerResponse<S>>;
+    // The engine always passes the time of the call to trigger and init: `now` is an
+    // ISO 8601 string, and `utcOffset` is in minutes, positive east of UTC (330 for
+    // +05:30, -300 for -05:00). Logic should take the time from them, not from the
+    // clock, so that a call can be replayed.
+    //
+    // They are optional here so that existing direct calls still compile. An override
+    // that only the engine calls can declare them as `now: string, utcOffset: number`.
+    // TypeScript does not check that against a caller that holds a plain TemplateLogic,
+    // which can still leave them out: code that calls logic directly must pass both, or
+    // the override must keep them optional and handle undefined.
+    abstract trigger(data: T, request: RuntimeRequest, state: S, now?: string, utcOffset?: number) : Promise<TriggerResponse<S>>;
     // A concrete (stub) implementation, so the class has a runtime value that
     // template logic can extend and templates without state need not override.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    init(data: T) : Promise<InitResponse<S>|undefined> { return Promise.resolve(undefined); }
+    init(data: T, now?: string, utcOffset?: number) : Promise<InitResponse<S>|undefined> { return Promise.resolve(undefined); }
 }
