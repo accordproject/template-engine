@@ -172,7 +172,7 @@ function isScalarType(modelManager: ModelManager | undefined, elementType: strin
  * @param {string} [elementType] the fully-qualified element type
  * @returns {*} the drafter, or null if the type has none
  */
-function getElementDrafter(introspector: Introspector, elementType: string | undefined) {
+export function getElementDrafter(introspector: Introspector, elementType: string | undefined) {
     if (!elementType) {
         return null;
     }

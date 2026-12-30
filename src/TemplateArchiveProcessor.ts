@@ -15,8 +15,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { Template } from '@accordproject/cicero-core';
-import { Factory, Serializer } from '@accordproject/concerto-core';
-import { TemplateMarkInterpreter } from './TemplateMarkInterpreter';
+import { Factory, Introspector, ModelManager, Serializer } from '@accordproject/concerto-core';
+import { CiceroMarkModel } from '@accordproject/markdown-common';
+import traverse from 'traverse';
+import { getElementDrafter, TemplateMarkInterpreter } from './TemplateMarkInterpreter';
 import { TemplateMarkTransformer } from '@accordproject/markdown-template';
 import { transform } from '@accordproject/markdown-transform';
 import { TypeScriptToJavaScriptCompiler } from './TypeScriptToJavaScriptCompiler';
@@ -94,6 +96,24 @@ export function resolveLogicEntryPoint(identifiers: string[]): string {
 }
 
 /**
+ * Puts quotes around the variables that a drafter wrote as text. The `ciceromark_unquoted`
+ * transform removes a quote from each end of every value, because some values are drafted as
+ * JSON. Without this, `the "Supplier"` would lose its closing quote.
+ * @param {ModelManager} modelManager - the template's model manager
+ * @param {any} ciceroMark - the drafted agreement, as CiceroMark JSON
+ * @returns {any} a copy of the agreement with the quotes added
+ */
+function quoteDraftedText(modelManager: ModelManager, ciceroMark: any): any {
+    const introspector = new Introspector(modelManager);
+    const variables = [`${CiceroMarkModel.NAMESPACE}.Variable`, `${CiceroMarkModel.NAMESPACE}.FormattedVariable`];
+    return traverse(ciceroMark).map(function (node: any) {
+        if (variables.includes(node?.$class) && getElementDrafter(introspector, node.elementType)) {
+            this.update({ ...node, value: `"${node.value}"` });
+        }
+    });
+}
+
+/**
  * A template archive processor: can draft content using the
  * templatemark for the archive and trigger the logic of the archive
  */
@@ -151,7 +171,8 @@ export class TemplateArchiveProcessor {
         const engine = new TemplateMarkInterpreter(modelManager, {}, undefined, userLogic);
         const now = currentTime ? currentTime : new Date().toISOString();
         const ciceroMark = await engine.generate(templateMarkDom, data, { now });
-        const result = transform(ciceroMark.toJSON(), 'ciceromark', ['ciceromark_unquoted', format], null, options);
+        const quoted = quoteDraftedText(modelManager, ciceroMark.toJSON());
+        const result = transform(quoted, 'ciceromark', ['ciceromark_unquoted', format], null, options);
         return result;
     }
 
