@@ -40,6 +40,11 @@ export { TemplateCompilationError } from './TemplateMarkToJavaScriptCompiler';
 export type { CompilerError } from './TemplateMarkToJavaScriptCompiler';
 export * from './utils';
 
+// Exact arithmetic on money@1.0.0.PreciseAmount (#228, docs/decimals.md)
+export * as preciseAmount from './stdlib/PreciseAmount';
+export { PreciseAmountError } from './stdlib/PreciseAmount';
+export type { PreciseAmountErrorCode, RoundingMode } from './stdlib/PreciseAmount';
+
 // Re-exported for convenience so a single browser bundle can run the full
 // model -> template -> agreement flow (and so consumers share one concerto instance).
 export { ModelManager } from '@accordproject/concerto-core';
