@@ -244,6 +244,38 @@ export default class TimedLogic extends TemplateLogic<ITemplateModel, ILateDeliv
         expect(errors.map(({ renderedMessage }) => renderedMessage)).toEqual([]);
     });
 
+    // 20:00 UTC on 1 March is already 2 March at +05:30, and still 1 March at -05:00.
+    test.each([[330, 2], [-300, 1], [undefined, 1]])('should pass the given time and UTC offset %s to init and trigger', async (utcOffset, localDay) => {
+        const template = await loadTemplate(`
+import { ITemplateModel, ILateDeliveryAndPenaltyRequest, ILateDeliveryAndPenaltyState } from "./generated/io.clause.latedeliveryandpenalty@0.1.0";
+const NS = 'io.clause.latedeliveryandpenalty@0.1.0';
+const localDay = (now: string, utcOffset: number) => new Date(Date.parse(now) + utcOffset * 60000).getUTCDate();
+export default class TimedLogic extends TemplateLogic<ITemplateModel, ILateDeliveryAndPenaltyState> {
+    async init(data: ITemplateModel, now: string, utcOffset: number): Promise<any> {
+        return { state: { $class: NS + '.LateDeliveryAndPenaltyState', $identifier: now, count: localDay(now, utcOffset) } };
+    }
+    async trigger(data: ITemplateModel, request: ILateDeliveryAndPenaltyRequest, state: ILateDeliveryAndPenaltyState, now: string, utcOffset: number): Promise<any> {
+        return { result: { $class: NS + '.LateDeliveryAndPenaltyResponse', $timestamp: now, penalty: localDay(now, utcOffset), buyerMayTerminate: false }, state, events: [] };
+    }
+}
+`);
+        const processor = new TemplateArchiveProcessor(template);
+        const now = '2026-03-01T20:00:00.000Z';
+        const duration = { $class: 'org.accordproject.time@0.3.0.Duration', amount: 2, unit: 'days' };
+        const data = {
+            $class: 'io.clause.latedeliveryandpenalty@0.1.0.TemplateModel', $identifier: 'c1', clauseId: 'c1',
+            forceMajeure: true, penaltyDuration: duration, penaltyPercentage: 10.5, capPercentage: 55, termination: duration, fractionalPart: 'days'
+        };
+        const request = {
+            $class: 'io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyRequest', $timestamp: '2026-01-01T00:00:00.000Z',
+            forceMajeure: false, agreedDelivery: '2026-01-01T00:00:00.000Z', goodsValue: 100
+        };
+        const { state } = await processor.init(data, now, utcOffset);
+        expect(state).toMatchObject({ $identifier: now, count: localDay });
+        const { result } = await processor.trigger(data, request, state, now, utcOffset);
+        expect(result).toMatchObject({ $timestamp: now, penalty: localDay });
+    });
+
     test('should not revalidate cached logic', async () => {
         const template = await loadTemplate();
         const templateArchiveProcessor = new TemplateArchiveProcessor(template);

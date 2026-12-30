@@ -416,7 +416,7 @@ export class TemplateArchiveProcessor {
      * @param {any} [priorState] - the state produced by init() (or a previous
      * trigger()); required for stateful templates, ignored for stateless ones
      * @param {string} [currentTime] - the current time, defaults to now
-     * @param {number} [utcOffset] - the UTC offset, defaults to zero
+     * @param {number} [utcOffset] - the UTC offset in minutes, positive east of UTC, defaults to zero
      * @returns {Promise<TriggerResult>} the response and any events
      */
     private async executeTypeScriptTrigger(data: any, request: any, priorState?: any, currentTime?: string, utcOffset?: number): Promise<TriggerResult> {
@@ -446,7 +446,7 @@ export class TemplateArchiveProcessor {
      * (`{ state: {} }`).
      * @param {any} data - the data for the template
      * @param {string} [currentTime] - the current time, defaults to now
-     * @param {number} [utcOffset] - the UTC offset, defaults to zero
+     * @param {number} [utcOffset] - the UTC offset in minutes, positive east of UTC, defaults to zero
      * @returns {Promise<InitResult>} the new state
      */
     private async executeTypeScriptInit(data: any, currentTime?: string, utcOffset?: number): Promise<InitResult> {
@@ -490,7 +490,7 @@ export class TemplateArchiveProcessor {
      * For stateful templates this is required and must be the state produced
      * by init() or a previous trigger(); for stateless templates it is ignored.
      * @param {[string]} currentTime - the current time, defaults to now
-     * @param {[number]} utcOffset - the UTC offset, defaults to zero
+     * @param {[number]} utcOffset - the UTC offset in minutes, positive east of UTC, defaults to zero
      * @param {boolean} [enableCompiledLogicCache] - whether to use the compiled logic cache
      * @returns {Promise<TriggerResult>} the response and any events
      * @throws {Error} if the template is stateful and no priorState is supplied, or if an
@@ -561,7 +561,7 @@ export class TemplateArchiveProcessor {
      * Init the logic of a template.
      * @param {object} data - the data for the template
      * @param {[string]} currentTime - the current time, defaults to now
-     * @param {[number]} utcOffset - the UTC offset, defaults to zero
+     * @param {[number]} utcOffset - the UTC offset in minutes, positive east of UTC, defaults to zero
      * @param {boolean} [enableCompiledLogicCache] - whether to use the compiled logic cache
      * @returns {Promise<InitResult>} the new state
      */
