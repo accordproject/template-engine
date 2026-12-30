@@ -20,7 +20,7 @@ import { ClassDeclaration, ModelManager } from '@accordproject/concerto-core';
 import { TypeScriptToJavaScriptCompiler } from './TypeScriptToJavaScriptCompiler';
 import { TwoSlashReturn } from '@typescript/twoslash';
 import { CodeType, ICode } from './model-gen/org.accordproject.templatemark@0.5.0';
-import { getTemplateClassDeclaration, nameUserCode, writeFunctionToString } from './utils';
+import { getTemplateClassDeclaration, nameUserCode, USER_CODE_INDENT, wrapExpression, writeFunctionToString } from './utils';
 
 const CODE_NODES = [
     `${TemplateMarkModel.NAMESPACE}.FormulaDefinition`,
@@ -85,6 +85,16 @@ export function hasUserCode(templateJson: any): boolean {
     return found;
 }
 
+/**
+ * Returns the offset at which each line of text starts, using the line breaks
+ * that TypeScript counts: \r\n, \r, \n, U+2028 and U+2029.
+ * @param {string} text - the text
+ * @returns {number[]} the start offset of each line
+ */
+function getLineStarts(text: string): number[] {
+    return [0, ...Array.from(text.matchAll(/\r\n|[\r\n\u2028\u2029]/g), m => m.index + m[0].length)];
+}
+
 function checkCode(code:ICode) {
     if(code.type !== CodeType.TYPESCRIPT) {
         throw new Error(`Cannot compile ${code.contents} as it is not Typescript.`);
@@ -99,6 +109,7 @@ export class TemplateMarkToJavaScriptCompiler {
     modelManager:ModelManager;
     compiler: TypeScriptToJavaScriptCompiler;
     templateClass: ClassDeclaration;
+    private userCodeLine?: { probe: string, line: number };
 
     constructor(modelManager: ModelManager, templateConceptFqn?: string, userLogicSymbols: string[] = []) {
         this.modelManager = modelManager;
@@ -108,6 +119,74 @@ export class TemplateMarkToJavaScriptCompiler {
 
     async initialize() {
         await this.compiler.initialize();
+        this.userCodeLine = undefined;
+    }
+
+    /**
+     * Returns the line, as reported in diagnostics, on which the user code of a
+     * generated function starts. It is measured by compiling a known error, because
+     * the number depends on the model and on the lines twoslash strips. The result
+     * is cached against the generated probe source, so that replacing or mutating
+     * templateClass measures again if it changes the function header. initialize
+     * also clears the cache, as it replaces the compiler's file system.
+     * @returns {number|undefined} the first line of user code, if it could be measured
+     */
+    private getUserCodeLine(): number | undefined {
+        const probe = writeFunctionToString(this.templateClass, 'probe', 'any', '__probe__');
+        if(this.userCodeLine?.probe !== probe) {
+            const error = this.compiler.compile(probe).errors.find(e => e.renderedMessage.includes('__probe__'));
+            if(error?.line === undefined) {
+                return undefined;
+            }
+            this.userCodeLine = { probe, line: error.line };
+        }
+        return this.userCodeLine.line;
+    }
+
+    /**
+     * Converts diagnostic positions from the generated TypeScript file to positions
+     * in the user's code. A position is removed if it is not inside the user code,
+     * or if the start of the user code could not be measured.
+     *
+     * Coordinates: line is 1-based and character is 0-based, with line breaks as
+     * in getLineStarts. start is a 0-based offset into the user code exactly as
+     * supplied (CompilerError.code). length is left as the compiler reported it.
+     * An error reported after the user code, such as for an unclosed brace, is
+     * moved to the end of the code, ignoring trailing whitespace.
+     * @param {string} code - the user code
+     * @param {any[]} errors - the diagnostics for the generated file
+     * @returns {any[]} the diagnostics with positions relative to the user code
+     */
+    private toUserPositions(code: string, errors: CompilerError['errors']): CompilerError['errors'] {
+        const firstLine = this.getUserCodeLine();
+        const wrapped = wrapExpression(this.compiler.ts, code);
+        const wrappedStarts = getLineStarts(wrapped.code);
+        const codeStarts = getLineStarts(code);
+        const leading = code.length - code.trimStart().length;
+
+        return errors.map(error => {
+            const { line, character } = error;
+            if(firstLine === undefined || line === undefined || character === undefined || line < firstLine) {
+                return { ...error, start: undefined, line: undefined, character: undefined };
+            }
+            // offset within the wrapped code; only its first line is indented
+            const index = line - firstLine;
+            const column = index === 0 ? Math.max(0, character - USER_CODE_INDENT.length) : character;
+            let offset = Math.min((wrappedStarts[index] ?? wrapped.code.length) + column, wrapped.code.length);
+            // discount any text added by the wrapping
+            const { insertedAt, insertedLength } = wrapped;
+            if(insertedAt !== undefined && insertedLength !== undefined && offset > insertedAt) {
+                offset = Math.max(insertedAt, offset - insertedLength);
+            }
+            const start = leading + offset;
+            const userLine = codeStarts.filter(lineStart => lineStart <= start).length;
+            return {
+                ...error,
+                start,
+                line: userLine,
+                character: start - codeStarts[userLine - 1],
+            };
+        });
     }
 
     compile(templateJson: any) : any {
@@ -129,7 +208,7 @@ export class TemplateMarkToJavaScriptCompiler {
                         errors.push({
                             nodeId: x.name,
                             code: x.code.contents,
-                            errors: result.errors
+                            errors: that.toUserPositions(x.code.contents, result.errors)
                         });
                     }
                 }
@@ -145,7 +224,7 @@ export class TemplateMarkToJavaScriptCompiler {
                         errors.push({
                             nodeId: x.functionName,
                             code: x.condition.contents,
-                            errors: result.errors
+                            errors: that.toUserPositions(x.condition.contents, result.errors)
                         });
                     }
                 }

@@ -1,6 +1,6 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`templatemark interpreter should fail to generate formula-invalid 1`] = `[TemplateCompilationError: Compilation error in 'formula_adef0feb9fc1b6e7513409c93d86aa4d9999d35608e1aaeecc07dca99bc591c8': Cannot find name 'THIS'. (line 130, col 3); Cannot find name 'IS'. (line 130, col 8); Cannot find name 'GARBAGE'. (line 130, col 11); Unknown keyword or identifier. Did you mean 'this'? (line 130, col 3); Unexpected keyword or identifier. (line 130, col 8)]`;
+exports[`templatemark interpreter should fail to generate formula-invalid 1`] = `[TemplateCompilationError: Compilation error in 'formula_adef0feb9fc1b6e7513409c93d86aa4d9999d35608e1aaeecc07dca99bc591c8': Cannot find name 'THIS'. (line 1, col 1); Cannot find name 'IS'. (line 1, col 6); Cannot find name 'GARBAGE'. (line 1, col 9); Unknown keyword or identifier. Did you mean 'this'? (line 1, col 1); Unexpected keyword or identifier. (line 1, col 6)]`;
 
 exports[`templatemark interpreter should fail to generate formula-invalid: compilation errors 1`] = `
 [
@@ -9,53 +9,53 @@ exports[`templatemark interpreter should fail to generate formula-invalid: compi
     "errors": [
       {
         "category": 1,
-        "character": 3,
+        "character": 1,
         "code": 2304,
         "id": "err-2304-2006-4",
         "length": 4,
-        "line": 130,
+        "line": 1,
         "renderedMessage": "Cannot find name 'THIS'.",
-        "start": 3279,
+        "start": 1,
       },
       {
         "category": 1,
-        "character": 8,
+        "character": 6,
         "code": 2304,
         "id": "err-2304-2011-2",
         "length": 2,
-        "line": 130,
+        "line": 1,
         "renderedMessage": "Cannot find name 'IS'.",
-        "start": 3284,
+        "start": 6,
       },
       {
         "category": 1,
-        "character": 11,
+        "character": 9,
         "code": 2304,
         "id": "err-2304-2014-7",
         "length": 7,
-        "line": 130,
+        "line": 1,
         "renderedMessage": "Cannot find name 'GARBAGE'.",
-        "start": 3287,
+        "start": 9,
       },
       {
         "category": 1,
-        "character": 3,
+        "character": 1,
         "code": 1435,
         "id": "err-1435-2006-4",
         "length": 4,
-        "line": 130,
+        "line": 1,
         "renderedMessage": "Unknown keyword or identifier. Did you mean 'this'?",
-        "start": 3279,
+        "start": 1,
       },
       {
         "category": 1,
-        "character": 8,
+        "character": 6,
         "code": 1434,
         "id": "err-1434-2011-2",
         "length": 2,
-        "line": 130,
+        "line": 1,
         "renderedMessage": "Unexpected keyword or identifier.",
-        "start": 3284,
+        "start": 6,
       },
     ],
     "nodeId": "formula_adef0feb9fc1b6e7513409c93d86aa4d9999d35608e1aaeecc07dca99bc591c8",
@@ -63,7 +63,7 @@ exports[`templatemark interpreter should fail to generate formula-invalid: compi
 ]
 `;
 
-exports[`templatemark interpreter should fail to generate formula-no-method 1`] = `[TemplateCompilationError: Compilation error in 'formula_4ef52e3adc6e5334e0925838eed0e51a372091d9b3a4499537ccf82fce5b1b25': Property 'missing' does not exist on type 'string'. (line 130, col 18)]`;
+exports[`templatemark interpreter should fail to generate formula-no-method 1`] = `[TemplateCompilationError: Compilation error in 'formula_4ef52e3adc6e5334e0925838eed0e51a372091d9b3a4499537ccf82fce5b1b25': Property 'missing' does not exist on type 'string'. (line 1, col 16)]`;
 
 exports[`templatemark interpreter should fail to generate formula-no-method: compilation errors 1`] = `
 [
@@ -72,13 +72,13 @@ exports[`templatemark interpreter should fail to generate formula-no-method: com
     "errors": [
       {
         "category": 1,
-        "character": 18,
+        "character": 16,
         "code": 2339,
         "id": "err-2339-2021-7",
         "length": 7,
-        "line": 130,
+        "line": 1,
         "renderedMessage": "Property 'missing' does not exist on type 'string'.",
-        "start": 3294,
+        "start": 16,
       },
     ],
     "nodeId": "formula_4ef52e3adc6e5334e0925838eed0e51a372091d9b3a4499537ccf82fce5b1b25",
