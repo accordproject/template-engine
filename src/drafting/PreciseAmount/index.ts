@@ -30,14 +30,19 @@ export type PreciseAmount = {
  * Helper to reconstruct the decimal string representation of a PreciseAmount
  * without losing precision via JavaScript floats.
  */
+
 function reconstructDecimalString(value: string, scale: number): string {
-    if (scale === 0) return value;
-    
     let isNegative = false;
     let absValue = value;
     if (absValue.startsWith('-')) {
         isNegative = true;
         absValue = absValue.substring(1);
+    } else if (absValue.startsWith('+')) {
+        absValue = absValue.substring(1);
+    }
+
+    if (scale === 0) {
+        return isNegative ? '-' + absValue : absValue;
     }
     
     if (absValue.length <= scale) {
@@ -101,6 +106,8 @@ function preciseAmountFormatDrafter(value:PreciseAmount,format:MonetaryAmountFor
         let isNegative = false;
         if (integerPart.startsWith('-')) {
             isNegative = true;
+            integerPart = integerPart.substring(1);
+        } else if (integerPart.startsWith('+')) {
             integerPart = integerPart.substring(1);
         }
 
