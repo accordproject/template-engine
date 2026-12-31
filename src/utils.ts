@@ -136,9 +136,10 @@ export function wrapExpressionWithReturn(ts: any, code: string): string {
  * that positions in the result can be mapped back to the user's code.
  * @param {any} ts - the typescript module
  * @param {string} code - the user code
- * @returns {object} the code, and the offset and length of any inserted text
+ * @returns {object} the code, the offset and length of any inserted text, and the
+ * length of the expression that the text was inserted before
  */
-export function wrapExpression(ts: any, code: string): { code: string, insertedAt?: number, insertedLength?: number } {
+export function wrapExpression(ts: any, code: string): { code: string, insertedAt?: number, insertedLength?: number, exprLength?: number } {
     const trimmed = code.trim();
     if (trimmed.length === 0) {
         return { code: trimmed };
@@ -172,6 +173,7 @@ export function wrapExpression(ts: any, code: string): { code: string, insertedA
         code: `${trimmed.slice(0, insertedAt)}${inserted}${expr};`,
         insertedAt,
         insertedLength: inserted.length,
+        exprLength: expr.length,
     };
 }
 

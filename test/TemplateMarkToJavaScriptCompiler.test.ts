@@ -175,6 +175,35 @@ describe('templatemark to javascript compiler', () => {
         expect(code.slice(error.start!, error.start! + error.length!)).toBe('missing');
     });
 
+    test.each([
+        ['a short condition', 'name'],
+        ['a condition longer than return', 'name.toUpperCase()'],
+        ['a condition over two lines', 'name\n  .trim()'],
+    ])('should report the length of the expression for an error on the generated return: %s', async (_name, condition) => {
+        const modelManager = new ModelManager();
+        modelManager.addCTOModel('namespace test@1.0.0\n@template concept D { o String name }', 'model.cto');
+        const compiler = new TemplateMarkToJavaScriptCompiler(modelManager);
+        await compiler.initialize();
+        const templateMarkJson = new TemplateMarkTransformer().fromMarkdownTemplate(
+            { content: '{{#if name condition="placeholder"}}text{{/if}}' }, modelManager, 'contract', { verbose: false });
+        traverse(templateMarkJson).forEach(x => {
+            if (x?.condition) {
+                x.condition.contents = condition;
+            }
+        });
+
+        let thrown: unknown;
+        try {
+            compiler.compile(templateMarkJson);
+        } catch (err) {
+            thrown = err;
+        }
+
+        const { code, errors: [error] } = (thrown as TemplateCompilationError).errors[0];
+        expect(error).toMatchObject({ start: 0, length: condition.length });
+        expect(code.slice(error.start!, error.start! + error.length!)).toBe(condition);
+    });
+
     test('should measure the start of user code only once', async () => {
         const modelManager = new ModelManager();
         modelManager.addCTOModel('namespace test@1.0.0\n@template concept D { o String name }', 'model.cto');
@@ -191,13 +220,6 @@ describe('templatemark to javascript compiler', () => {
         // two formulas compiled twice, plus a single probe
         expect(compile).toHaveBeenCalledTimes(5);
         expect(probes()).toBe(1);
-
-        // mutating the template class in place changes the header, so measure again
-        const properties = compiler.templateClass.getProperties();
-        const getProperties = jest.spyOn(compiler.templateClass, 'getProperties').mockReturnValue([...properties, ...properties.slice(0, 1)]);
-        expect(() => compiler.compile(templateMarkJson)).toThrow(TemplateCompilationError);
-        expect(probes()).toBe(2);
-        getProperties.mockRestore();
     });
 
     test('should omit positions if the start of user code cannot be measured', async () => {

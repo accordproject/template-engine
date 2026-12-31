@@ -109,7 +109,7 @@ export class TemplateMarkToJavaScriptCompiler {
     modelManager:ModelManager;
     compiler: TypeScriptToJavaScriptCompiler;
     templateClass: ClassDeclaration;
-    private userCodeLine?: { probe: string, line: number };
+    private userCodeLine?: number;
 
     constructor(modelManager: ModelManager, templateConceptFqn?: string, userLogicSymbols: string[] = []) {
         this.modelManager = modelManager;
@@ -126,21 +126,16 @@ export class TemplateMarkToJavaScriptCompiler {
      * Returns the line, as reported in diagnostics, on which the user code of a
      * generated function starts. It is measured by compiling a known error, because
      * the number depends on the model and on the lines twoslash strips. The result
-     * is cached against the generated probe source, so that replacing or mutating
-     * templateClass measures again if it changes the function header. initialize
-     * also clears the cache, as it replaces the compiler's file system.
+     * is cached until initialize is called again.
      * @returns {number|undefined} the first line of user code, if it could be measured
      */
     private getUserCodeLine(): number | undefined {
-        const probe = writeFunctionToString(this.templateClass, 'probe', 'any', '__probe__');
-        if(this.userCodeLine?.probe !== probe) {
+        if(this.userCodeLine === undefined) {
+            const probe = writeFunctionToString(this.templateClass, 'probe', 'any', '__probe__');
             const error = this.compiler.compile(probe).errors.find(e => e.renderedMessage.includes('__probe__'));
-            if(error?.line === undefined) {
-                return undefined;
-            }
-            this.userCodeLine = { probe, line: error.line };
+            this.userCodeLine = error?.line;
         }
-        return this.userCodeLine.line;
+        return this.userCodeLine;
     }
 
     /**
@@ -150,7 +145,9 @@ export class TemplateMarkToJavaScriptCompiler {
      *
      * Coordinates: line is 1-based and character is 0-based, with line breaks as
      * in getLineStarts. start is a 0-based offset into the user code exactly as
-     * supplied (CompilerError.code). length is left as the compiler reported it.
+     * supplied (CompilerError.code). length is left as the compiler reported it,
+     * unless the error is on an inserted `return`: it is then the length of the
+     * expression that follows.
      * An error reported after the user code, such as for an unclosed brace, is
      * moved to the end of the code, ignoring trailing whitespace.
      * @param {string} code - the user code
@@ -174,7 +171,9 @@ export class TemplateMarkToJavaScriptCompiler {
             const column = index === 0 ? Math.max(0, character - USER_CODE_INDENT.length) : character;
             let offset = Math.min((wrappedStarts[index] ?? wrapped.code.length) + column, wrapped.code.length);
             // discount any text added by the wrapping
-            const { insertedAt, insertedLength } = wrapped;
+            const { insertedAt, insertedLength, exprLength } = wrapped;
+            const onInsertedText = insertedAt !== undefined && insertedLength !== undefined
+                && offset >= insertedAt && offset < insertedAt + insertedLength;
             if(insertedAt !== undefined && insertedLength !== undefined && offset > insertedAt) {
                 offset = Math.max(insertedAt, offset - insertedLength);
             }
@@ -182,6 +181,7 @@ export class TemplateMarkToJavaScriptCompiler {
             const userLine = codeStarts.filter(lineStart => lineStart <= start).length;
             return {
                 ...error,
+                length: onInsertedText ? exprLength : error.length,
                 start,
                 line: userLine,
                 character: start - codeStarts[userLine - 1],
