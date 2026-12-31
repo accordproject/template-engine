@@ -81,6 +81,9 @@ export function removeSync(path:string) {
     rmSync(path, { recursive: true, force: true });
 }
 
+/** Indentation of the first line of user code within its generated function. */
+export const USER_CODE_INDENT = '   ';
+
 /**
  * Writes user code (a formula or condition) as a TypeScript function.
  * @param {ClassDeclaration} templateClass - the template model class
@@ -101,7 +104,7 @@ export function writeFunctionToString(templateClass:ClassDeclaration, functionNa
     templateClass.getProperties().forEach((p: Property) => {
         result += `   const ${p.getName()} = data.${p.getName()};\n`;
     });
-    result += '   ' + (tsModule ? wrapExpressionWithReturn(tsModule, code) : code) + '\n';
+    result += USER_CODE_INDENT + (tsModule ? wrapExpressionWithReturn(tsModule, code) : code) + '\n';
     result += '}\n';
     result += '\n';
 
@@ -125,36 +128,53 @@ export function writeFunctionToString(templateClass:ClassDeclaration, functionNa
  * compilation path (see TypeScriptToJavaScriptCompiler).
  */
 export function wrapExpressionWithReturn(ts: any, code: string): string {
+    return wrapExpression(ts, code).code;
+}
+
+/**
+ * As wrapExpressionWithReturn, but also reports where `return ` was inserted, so
+ * that positions in the result can be mapped back to the user's code.
+ * @param {any} ts - the typescript module
+ * @param {string} code - the user code
+ * @returns {object} the code, the offset and length of any inserted text, and the
+ * length of the expression that the text was inserted before
+ */
+export function wrapExpression(ts: any, code: string): { code: string, insertedAt?: number, insertedLength?: number, exprLength?: number } {
     const trimmed = code.trim();
     if (trimmed.length === 0) {
-        return trimmed;
+        return { code: trimmed };
     }
     const sourceFile = ts.createSourceFile('formula.ts', trimmed, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
     // parseDiagnostics is internal to the TypeScript API, but is the only way to
     // get syntax errors from createSourceFile without creating a Program
     const parseDiagnostics = (sourceFile as any).parseDiagnostics;
     if (parseDiagnostics && parseDiagnostics.length > 0) {
-        return trimmed;
+        return { code: trimmed };
     }
     const statements = sourceFile.statements;
     if (statements.length === 0) {
-        return trimmed;
+        return { code: trimmed };
     }
     for (const stmt of statements) {
         if (ts.isReturnStatement(stmt)) {
-            return trimmed;
+            return { code: trimmed };
         }
     }
     const last = statements[statements.length - 1];
     if (!ts.isExpressionStatement(last)) {
-        return trimmed;
+        return { code: trimmed };
     }
-    const prefix = statements
-        .slice(0, -1)
-        .map((s: any) => s.getText(sourceFile))
-        .join('\n');
+    // keep the user's text before the expression exactly as written, so that
+    // lines and columns still match it
+    const insertedAt = last.getStart(sourceFile);
     const expr = last.expression.getText(sourceFile);
-    return prefix.length > 0 ? `${prefix}\nreturn ${expr};` : `return ${expr};`;
+    const inserted = 'return ';
+    return {
+        code: `${trimmed.slice(0, insertedAt)}${inserted}${expr};`,
+        insertedAt,
+        insertedLength: inserted.length,
+        exprLength: expr.length,
+    };
 }
 
 export function nameUserCode(templateMarkDom: any) {
