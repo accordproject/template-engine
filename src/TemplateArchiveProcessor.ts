@@ -295,6 +295,37 @@ export class TemplateArchiveProcessor {
         }
     }
 
+        /**
+     * Validates the state returned by `init()` or `trigger()`.
+     * Stateful templates must return a non-empty state object that validates
+     * against the template model and extends the runtime `State` asset.
+     * Stateless templates may return the empty `{}` placeholder state.
+     * @param {Serializer} serializer - the Concerto serializer
+     * @param {any} state - the output state to validate
+     */
+    private validateOutputState(serializer: Serializer, state: any): void {
+        const isEmptyObject = Boolean(state) &&
+            typeof state === 'object' &&
+            !Array.isArray(state) &&
+            Object.keys(state).length === 0;
+
+        if (this.template.isStateful()) {
+            if (!state || typeof state !== 'object' || Array.isArray(state) || isEmptyObject) {
+                throw new Error('Stateful templates must return a non-empty state object.');
+            }
+            serializer.fromJSON(state);
+            this.assertRuntimeHierarchy(state, RUNTIME_STATE_FQN, 'state');
+            return;
+        }
+
+        // Stateless template: skip only the empty {} placeholder state;
+        // validate any non-empty state normally.
+        if (state && !isEmptyObject) {
+            serializer.fromJSON(state);
+            this.assertRuntimeHierarchy(state, RUNTIME_STATE_FQN, 'state');
+        }
+    }
+
     /**
      * Populates the `contract` back-reference that `org.accordproject.runtime.Obligation`
      * (and therefore any event that extends it, e.g. a template's `PaymentObligationEvent`)
@@ -539,16 +570,15 @@ export class TemplateArchiveProcessor {
             throw new Error('No executable logic found and LLM fallback is disabled');
         }
 
-        // validate outputs after execution (skip only the empty {} placeholder state)
-        if (triggerResponse.state && Object.keys(triggerResponse.state).length > 0) serializer.fromJSON(triggerResponse.state);
+        // validate outputs after execution
+        this.validateOutputState(serializer, triggerResponse.state);
         if (triggerResponse.result) serializer.fromJSON(triggerResponse.result);
         if (triggerResponse.events && Array.isArray(triggerResponse.events)) {
             this.populateObligationBackReferences(triggerResponse.events, data);
             triggerResponse.events.forEach(e => serializer.fromJSON(e));
         }
 
-        // enforce the runtime class hierarchy on the outputs
-        this.assertRuntimeHierarchy(triggerResponse.state, RUNTIME_STATE_FQN, 'state');
+        // enforce the runtime class hierarchy on the remaining outputs
         this.assertRuntimeHierarchy(triggerResponse.result, RUNTIME_RESPONSE_FQN, 'response');
         if (triggerResponse.events && Array.isArray(triggerResponse.events)) {
             triggerResponse.events.forEach(e => this.assertRuntimeHierarchy(e, BASE_EVENT_FQN, 'event'));
@@ -588,13 +618,8 @@ export class TemplateArchiveProcessor {
             throw new Error('No executable logic found and LLM fallback is disabled');
         }
 
-        // validate outputs after execution. A stateless template returns an empty
-        // placeholder state ({}); skip only that - any other state is validated normally.
-        if (initResponse.state && Object.keys(initResponse.state).length > 0) serializer.fromJSON(initResponse.state);
-
-        // enforce the runtime class hierarchy on the output state (skipped for the empty
-        // state of a stateless template, which has no $class)
-        this.assertRuntimeHierarchy(initResponse.state, RUNTIME_STATE_FQN, 'state');
+        // validate output state after execution
+        this.validateOutputState(serializer, initResponse.state);
 
         return initResponse;
     }

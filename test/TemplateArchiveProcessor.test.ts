@@ -396,14 +396,59 @@ export default UnicodeLogic;
     });
 
     it('init does not throw for a stateless template (empty placeholder state)', async () => {
-        const template = await loadTemplate();
+        const template = await Template.fromDirectory('test/archives/inherited-init', { offline: true });
         const templateArchiveProcessor = new TemplateArchiveProcessor(template);
         // A stateless template (logic inherits the default `init`) yields the empty placeholder `{ state: {} }`.
         // init() must not try to serialize/validate that classless placeholder.
         jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptInit: () => Promise<InitResult> },
             'executeTypeScriptInit').mockResolvedValue({ state: {} });
-        const response = await templateArchiveProcessor.init(VALID_DATA);
+        const statelessData = {
+            $class: 'org.example@0.0.1.TemplateModel',
+            clauseId: 'test',
+            $identifier: 'test',
+            name: 'World'
+        };
+        const response = await templateArchiveProcessor.init(statelessData);
         expect(response.state).toEqual({});
+    });
+
+    it('rejects an empty state returned by init() for a stateful template (#341)', async () => {
+        const template = await loadTemplate();
+        const templateArchiveProcessor = new TemplateArchiveProcessor(template);
+        jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptInit: () => Promise<InitResult> },
+            'executeTypeScriptInit').mockResolvedValue({ state: {} });
+        await expect(templateArchiveProcessor.init(VALID_DATA))
+            .rejects.toThrow(/Stateful templates must return a non-empty state object/i);
+    });
+
+    it('rejects an empty state returned by trigger() for a stateful template (#341)', async () => {
+        const template = await loadTemplate();
+        const templateArchiveProcessor = new TemplateArchiveProcessor(template);
+        const validState = {
+            '$class': 'io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyState',
+            'count': 0,
+            '$identifier': 'c88e5ed7-c3e0-4249-a99c-ce9278684ac8'
+        };
+        const validRequest = {
+            '$class': 'io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyRequest',
+            'forceMajeure': false,
+            'agreedDelivery': '2017-10-07T16:38:01.412Z',
+            'goodsValue': 100,
+            '$timestamp': '2017-10-07T16:38:01.412Z'
+        };
+        jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptTrigger: () => Promise<TriggerResult> },
+            'executeTypeScriptTrigger').mockResolvedValue({
+            result: {
+                '$class': 'io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyResponse',
+                'penalty': 0,
+                'buyerMayTerminate': false,
+                '$timestamp': '2017-10-07T16:38:01.412Z'
+            },
+            state: {},
+            events: []
+        });
+        await expect(templateArchiveProcessor.trigger(VALID_DATA, validRequest, validState))
+            .rejects.toThrow(/Stateful templates must return a non-empty state object/i);
     });
 
     it('does not exempt a non-empty state that is missing $class (only {} is skipped)', async () => {

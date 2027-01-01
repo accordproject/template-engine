@@ -306,4 +306,51 @@ describe('reasoner SDK loading', () => {
         );
         expect(loader).toHaveBeenCalledTimes(1);
     });
+
+    test('LLMExecutor.init rejects empty state for stateful templates (#341)', async () => {
+        const template = await Template.fromDirectory('test/archives/latedeliveryandpenalty-typescript', { offline: true });
+        const { module } = fakeOpenAIModule(JSON.stringify({ state: {} }));
+        const executor = new LLMExecutor(
+            template,
+            { mode: 'force', provider: { provider: 'openai', apiKey: 'k', model: 'm', retries: 0 } },
+            { openai: async () => module }
+        );
+
+        await expect(executor.init({ $identifier: 'c1' }))
+            .rejects.toThrow(/Invalid init response: empty state \(stateful template\)/i);
+    });
+
+    test('LLMExecutor.trigger rejects empty state for stateful templates (#341)', async () => {
+        const template = await Template.fromDirectory('test/archives/latedeliveryandpenalty-typescript', { offline: true });
+        const { module } = fakeOpenAIModule(JSON.stringify({
+            result: { $class: 'io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyResponse', penalty: 0, buyerMayTerminate: false },
+            state: {},
+            events: []
+        }));
+        const executor = new LLMExecutor(
+            template,
+            { mode: 'force', provider: { provider: 'openai', apiKey: 'k', model: 'm', retries: 0 } },
+            { openai: async () => module }
+        );
+        const priorState = {
+            $class: 'io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyState',
+            count: 0,
+            $identifier: 'c1'
+        };
+
+        await expect(executor.trigger({ $identifier: 'c1' }, { $timestamp: '2026-01-01T00:00:00.000Z' }, priorState))
+            .rejects.toThrow(/Invalid trigger response: missing or empty state \(stateful template\)/i);
+    });
+
+    test('LLMExecutor.init allows empty placeholder state for stateless templates (#341)', async () => {
+        const template = await Template.fromDirectory('test/archives/inherited-init', { offline: true });
+        const { module } = fakeOpenAIModule(JSON.stringify({ state: {} }));
+        const executor = new LLMExecutor(
+            template,
+            { mode: 'force', provider: { provider: 'openai', apiKey: 'k', model: 'm', retries: 0 } },
+            { openai: async () => module }
+        );
+
+        await expect(executor.init({ $identifier: 'test' })).resolves.toEqual({ state: {} });
+    });
 });
