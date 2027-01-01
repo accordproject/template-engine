@@ -433,7 +433,17 @@ export class TemplateArchiveProcessor {
             arguments: [data, request, priorState, resolvedTime, resolvedOffset]
         });
         if (evalResponse.result) {
-            return evalResponse.result as TriggerResult;
+            // evalResponse.result is the Promise trigger() itself returned, not yet
+            // awaited (evalDangerously resolves as soon as trigger() is called, before
+            // it settles). Await it here, rather than just returning it, so that a
+            // trigger() that resolves with no value - a forgotten return, for example
+            // in one branch of an if/else - is caught here with a clear message instead
+            // of reaching the caller as undefined.
+            const triggerResponse = await evalResponse.result as TriggerResult | undefined;
+            if (!triggerResponse) {
+                throw new Error('trigger() did not return a response. It must resolve to a TriggerResponse.');
+            }
+            return triggerResponse;
         } else {
             throw new Error('Trigger failed with message: ' + evalResponse.message);
         }

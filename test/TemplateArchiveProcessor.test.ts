@@ -303,6 +303,55 @@ export default class PlainLogic {
         expect(eventPayload.penaltyCalculated).toBe(true);
     });
 
+    it('throws a clear error when trigger() resolves with no response', async () => {
+        const template = await loadTemplate(`
+// @ts-expect-error TemplateLogic is imported by the runtime
+class NoReturnLogic extends TemplateLogic {
+    async trigger(data: { forceMajeure: boolean }) {
+        if (data.forceMajeure) {
+            // a forgotten return: this path resolves to undefined
+            return;
+        }
+        return {
+            result: {
+                $class: 'io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyResponse',
+                penalty: 0,
+                buyerMayTerminate: false,
+                $timestamp: new Date().toISOString()
+            },
+            state: {}
+        };
+    }
+}
+export default NoReturnLogic;
+`);
+        const processor = new TemplateArchiveProcessor(template);
+        // this template is stateful, so trigger() needs a real prior state - the same
+        // shape the default logic.ts's own init() produces, built here directly rather
+        // than through this test's own trigger-only logic class
+        const priorState = {
+            "$class": "io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyState",
+            "$identifier": VALID_DATA.$identifier,
+            "count": 0
+        };
+        const request = {
+            "$class": "io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyRequest",
+            "forceMajeure": false,
+            "agreedDelivery": "2017-10-07T16:38:01.412Z",
+            "goodsValue": 100,
+            "$timestamp": "2017-10-07T16:38:01.412Z"
+        };
+
+        // the branch that does return still works normally
+        const response = await processor.trigger({ ...VALID_DATA, forceMajeure: false }, request, priorState);
+        expect((response.result as { penalty?: number }).penalty).toBe(0);
+
+        // the branch with the forgotten return fails with a message naming the problem,
+        // not a TypeError from reading a property of undefined
+        await expect(processor.trigger({ ...VALID_DATA, forceMajeure: true }, request, priorState))
+            .rejects.toThrow(/trigger\(\) did not return a response/i);
+    });
+
     it('should throw a validation error on invalid init data', async () => {
         const template = await loadTemplate();
         const templateArchiveProcessor = new TemplateArchiveProcessor(template);
