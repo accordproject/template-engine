@@ -45,6 +45,34 @@ function trackNetworkRequests(page: Page): string[] {
 }
 
 test.describe('@accordproject/template-engine UMD', () => {
+    test('loads the browser bundle in a Web Worker', async ({ page }) => {
+        await page.route('https://example.test/', route => route.fulfill({
+            contentType: 'text/html', body: '<!doctype html>',
+        }));
+        await page.route('https://example.test/engine.js', route => route.fulfill({
+            contentType: 'application/javascript', path: BUNDLE,
+        }));
+        await page.goto('https://example.test/');
+        const interpreter = await page.evaluate(async () => {
+            const source = `
+                importScripts('https://example.test/engine.js');
+                postMessage(typeof self['template-engine'].TemplateMarkInterpreter);
+            `;
+            const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+            const worker = new Worker(url);
+            try {
+                return await new Promise<string>((resolve, reject) => {
+                    worker.onmessage = event => resolve(event.data);
+                    worker.onerror = event => reject(new Error(event.message));
+                });
+            } finally {
+                worker.terminate();
+                URL.revokeObjectURL(url);
+            }
+        });
+        expect(interpreter).toBe('function');
+    });
+
     test('exposes the public API on the global', async ({ page }) => {
         await inject(page);
         const api = await page.evaluate(() => {
