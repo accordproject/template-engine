@@ -397,14 +397,25 @@ function extractJson(text: string): any {
 /**
  * Assert that a parsed value has the shape of an {@link InitResult}.
  * @param value - the value to check
+ * @param stateless - true when an empty placeholder state (`{}`) is allowed
  * @throws {Error} if the value is not a valid init response
  * TODO - replace these with Concerto based deserialization:
- * template.getModelManager().getSerializer().fromJSON( json ) 
+ * template.getModelManager().getSerializer().fromJSON( json )
  * throws error if object is not a valid Concerto instance
  */
-function assertInitShape(value: any): asserts value is InitResult {
-  if (!value || typeof value !== 'object' || !value.state || typeof value.state !== 'object') {
+function assertInitShape(value: any, stateless = false): asserts value is InitResult {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    !value.state ||
+    typeof value.state !== 'object' ||
+    Array.isArray(value.state)
+  ) {
     throw new Error('Invalid init response shape from LLM');
+  }
+  if (!stateless && Object.keys(value.state).length === 0) {
+    throw new Error('Invalid init response: empty state (stateful template)');
   }
 }
 
@@ -415,12 +426,15 @@ function assertInitShape(value: any): asserts value is InitResult {
  * @throws {Error} if the value is not a valid trigger response
  */
 function assertTriggerShape(value: any, stateless = false): asserts value is TriggerResult {
-  if (!value || typeof value !== 'object')
+  if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('Invalid trigger response: not an object');
-  if (!value.result || typeof value.result !== 'object')
+  if (!value.result || typeof value.result !== 'object' || Array.isArray(value.result))
     throw new Error('Invalid trigger response: missing result');
-  if (!stateless && (!value.state || typeof value.state !== 'object'))
-    throw new Error('Invalid trigger response: missing state (stateful template)');
+  if (
+    !stateless &&
+    (!value.state || typeof value.state !== 'object' || Array.isArray(value.state) || Object.keys(value.state).length === 0)
+  )
+    throw new Error('Invalid trigger response: missing or empty state (stateful template)');
   if (!Array.isArray(value.events))
     throw new Error('Invalid trigger response: events must be an array');
 }
@@ -672,7 +686,7 @@ export class LLMExecutor {
     );
 
     const parsed = extractJson(response.content);
-    assertInitShape(parsed);
+    assertInitShape(parsed, this.stateless);
     return injectRuntimeMetadata(parsed, timestamp, data);
   }
 
@@ -761,3 +775,4 @@ export class LLMExecutor {
     return injectRuntimeMetadata(parsed, timestamp, data);
   }
 }
+
