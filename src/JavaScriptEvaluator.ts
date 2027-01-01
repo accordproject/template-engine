@@ -79,6 +79,12 @@ export const dynamicImport = async <T>(path: string, symbol?: string) => {
 
 type TemplateLogicClassConstructor = () => void;
 
+// An ES module is cached by its URL, so importing the same data: URL again would
+// return the module from an earlier evaluation, with its top-level state (#345).
+// A comment per evaluation makes each URL unique. A URL fragment would be simpler,
+// but Jest's loader reads it as code. Imported modules are never evicted.
+let templateLogicEvaluationCount = 0;
+
 /**
  * This class implements two JS function evaluation strategies:
  * 1. evalDangerously which creates a dynamic function and run it in-process
@@ -123,7 +129,7 @@ export class JavaScriptEvaluator {
                 else {
                     // this is a template logic esm module, so we need to dynamic import it
                     const dataUri = 'data:text/javascript;charset=utf-8,'
-                      + encodeURIComponent(request.code);
+                      + encodeURIComponent(`${request.code}\n// evaluation ${++templateLogicEvaluationCount}\n`);
 
                       dynamicImport<TemplateLogicClassConstructor>(dataUri)
                         .then(templateLogicConstructor => {

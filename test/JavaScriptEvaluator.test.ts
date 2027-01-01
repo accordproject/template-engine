@@ -66,6 +66,34 @@ describe('javascript evaluator', () => {
         delete result.elapsed;
         expect(result).toEqual(SIMPLE_RESULT);
     });
+    describe('template logic modules (#345)', () => {
+        const COUNTER_LOGIC = {
+            templateLogic: true,
+            code: 'let count = 0; export default class Logic { next() { return ++count; } }',
+            functionName: 'next',
+            argumentNames: [],
+            arguments: [],
+        };
+
+        test('should start each evaluation of the same module with fresh module state', async () => {
+            const first = await javaScriptEvaluator.evalDangerously(COUNTER_LOGIC);
+            const second = await javaScriptEvaluator.evalDangerously(COUNTER_LOGIC);
+            expect([first.result, second.result]).toEqual([1, 1]);
+        });
+
+        test('should not share module state between evaluations that run at the same time', async () => {
+            const results = await Promise.all([1, 2, 3].map(() => javaScriptEvaluator.evalDangerously(COUNTER_LOGIC)));
+            expect(results.map(r => r.result)).toEqual([1, 1, 1]);
+        });
+
+        test('should keep # and ? in the module source', async () => {
+            const result = await javaScriptEvaluator.evalDangerously({
+                ...COUNTER_LOGIC,
+                code: 'export default class Logic { next() { return "a#b?c%d"; } }',
+            });
+            expect(result.result).toBe('a#b?c%d');
+        });
+    });
     test('should eval now javascript safe', async () => {
         const result = await javaScriptEvaluator.evalChildProcess(NOW);
         delete result.elapsed;

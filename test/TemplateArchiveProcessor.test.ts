@@ -303,6 +303,40 @@ export default class PlainLogic {
         expect(eventPayload.penaltyCalculated).toBe(true);
     });
 
+    test('should not share module-level state of the logic between triggers or processors (#345)', async () => {
+        const logic = readFileSync(path.join(TEMPLATE_DIR, 'logic', 'logic.ts'), 'utf-8')
+            .replace('penalty: data.penaltyPercentage * calc(request.goodsValue)', 'penalty: ++moduleCounter');
+        expect(logic).toContain('++moduleCounter');
+        const template = await loadTemplate(`let moduleCounter = 0;\n${logic}`);
+        const data = {
+            "$class": "io.clause.latedeliveryandpenalty@0.1.0.TemplateModel",
+            "forceMajeure": true,
+            "penaltyDuration": { "$class": "org.accordproject.time@0.3.0.Duration", "amount": 2, "unit": "days" },
+            "penaltyPercentage": 10.5,
+            "capPercentage": 55,
+            "termination": { "$class": "org.accordproject.time@0.3.0.Duration", "amount": 15, "unit": "days" },
+            "fractionalPart": "days",
+            "clauseId": "c88e5ed7-c3e0-4249-a99c-ce9278684ac8",
+            "$identifier": "c88e5ed7-c3e0-4249-a99c-ce9278684ac8"
+        };
+        const request = {
+            "$class": "io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyRequest",
+            "forceMajeure": false,
+            "agreedDelivery": "2017-10-07T16:38:01.412Z",
+            "goodsValue": 100,
+            "$timestamp": "2017-10-07T16:38:01.412Z"
+        };
+        const penalty = async (processor: TemplateArchiveProcessor) => {
+            const { state } = await processor.init(data);
+            const response = await processor.trigger(data, request, state);
+            return (response.result as { penalty?: number }).penalty;
+        };
+
+        const first = new TemplateArchiveProcessor(template);
+        const second = new TemplateArchiveProcessor(template);
+        expect([await penalty(first), await penalty(first), await penalty(second)]).toEqual([1, 1, 1]);
+    });
+
     it('should throw a validation error on invalid init data', async () => {
         const template = await loadTemplate();
         const templateArchiveProcessor = new TemplateArchiveProcessor(template);
