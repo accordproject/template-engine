@@ -307,3 +307,93 @@ describe('reasoner SDK loading', () => {
         expect(loader).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('LLMExecutor stateful output validation', () => {
+    const STATEFUL_DATA = {
+        '$class': 'io.clause.latedeliveryandpenalty@0.1.0.TemplateModel',
+        'forceMajeure': true,
+        'penaltyDuration': { '$class': 'org.accordproject.time@0.3.0.Duration', 'amount': 2, 'unit': 'days' },
+        'penaltyPercentage': 10.5,
+        'capPercentage': 55,
+        'termination': { '$class': 'org.accordproject.time@0.3.0.Duration', 'amount': 15, 'unit': 'days' },
+        'fractionalPart': 'days',
+        'clauseId': 'c88e5ed7-c3e0-4249-a99c-ce9278684ac8',
+        '$identifier': 'c88e5ed7-c3e0-4249-a99c-ce9278684ac8',
+    };
+    const VALID_PRIOR_STATE = {
+        '$class': 'io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyState',
+        '$identifier': 'c88e5ed7-c3e0-4249-a99c-ce9278684ac8',
+        'count': 0,
+    };
+    const VALID_REQUEST = {
+        '$class': 'io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyRequest',
+        'forceMajeure': false,
+        'agreedDelivery': '2017-10-07T16:38:01.412Z',
+        'goodsValue': 100,
+        '$timestamp': '2017-10-07T16:38:01.412Z',
+    };
+    const VALID_RESULT = {
+        '$class': 'io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyResponse',
+        'penalty': 0,
+        'buyerMayTerminate': false,
+        '$timestamp': '2017-10-07T16:38:01.412Z',
+    };
+
+    function createExecutor(template: Template, responseBody: unknown): LLMExecutor {
+        const { module } = fakeOpenAIModule(JSON.stringify(responseBody));
+        return new LLMExecutor(
+            template,
+            { mode: 'force', provider: { provider: 'openai', apiKey: 'k', model: 'm', retries: 0 } },
+            { openai: async () => module }
+        );
+    }
+
+    test.each([
+        ['missing', {}],
+        ['null', { state: null }],
+        ['array', { state: [] }],
+        ['empty object', { state: {} }],
+    ])('init rejects %s state for a stateful template', async (_label, body) => {
+        const template = await Template.fromDirectory('test/archives/latedeliveryandpenalty-typescript', { offline: true });
+        expect(template.isStateful()).toBe(true);
+        const executor = createExecutor(template, body);
+        await expect(executor.init(STATEFUL_DATA)).rejects.toThrow(/Invalid init response/i);
+    });
+
+    test.each([
+        ['missing', { result: VALID_RESULT, events: [] }],
+        ['null', { result: VALID_RESULT, state: null, events: [] }],
+        ['array', { result: VALID_RESULT, state: [], events: [] }],
+        ['empty object', { result: VALID_RESULT, state: {}, events: [] }],
+    ])('trigger rejects %s state for a stateful template', async (_label, body) => {
+        const template = await Template.fromDirectory('test/archives/latedeliveryandpenalty-typescript', { offline: true });
+        expect(template.isStateful()).toBe(true);
+        const executor = createExecutor(template, body);
+        await expect(executor.trigger(STATEFUL_DATA, VALID_REQUEST, VALID_PRIOR_STATE))
+            .rejects.toThrow(/Invalid trigger response: missing or empty state/i);
+    });
+
+    test('init accepts empty state object for a stateless template', async () => {
+        const template = await Template.fromDirectory('test/archives/inherited-init', { offline: true });
+        expect(template.isStateful()).toBe(false);
+        const executor = createExecutor(template, { state: {} });
+        await expect(executor.init({
+            '$class': 'org.example@0.0.1.TemplateModel',
+            'clauseId': 'test',
+            '$identifier': 'test',
+            'name': 'World',
+        })).resolves.toEqual({ state: {} });
+    });
+
+    test('init rejects array state even for a stateless template', async () => {
+        const template = await Template.fromDirectory('test/archives/inherited-init', { offline: true });
+        expect(template.isStateful()).toBe(false);
+        const executor = createExecutor(template, { state: [] });
+        await expect(executor.init({
+            '$class': 'org.example@0.0.1.TemplateModel',
+            'clauseId': 'test',
+            '$identifier': 'test',
+            'name': 'World',
+        })).rejects.toThrow(/Invalid init response shape from LLM/i);
+    });
+});
