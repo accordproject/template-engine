@@ -281,6 +281,29 @@ export class TemplateArchiveProcessor {
     }
 
     /**
+     * Validates the `state` output returned by `init()` or `trigger()`.
+     * Stateful templates must return a non-empty plain object that deserializes
+     * cleanly and extends the runtime `State` type; stateless templates may
+     * return an empty placeholder `{}`.
+     */
+    private validateOutputState(serializer: Serializer, state: any, operation: 'init' | 'trigger'): void {
+        if (this.template.isStateful()) {
+            if (!state || typeof state !== 'object' || Array.isArray(state) || Object.keys(state).length === 0) {
+                throw new Error(
+                    `Invalid ${operation} result: stateful templates must return a non-empty state object.`
+                );
+            }
+            serializer.fromJSON(state);
+            this.assertRuntimeHierarchy(state, RUNTIME_STATE_FQN, 'state');
+            return;
+        }
+        if (state && Object.keys(state).length > 0) {
+            serializer.fromJSON(state);
+        }
+        this.assertRuntimeHierarchy(state, RUNTIME_STATE_FQN, 'state');
+    }
+
+    /**
      * Accepts null or undefined data. Rejects resources whose type is neither the
      * selected template model nor a subtype.
      */
@@ -539,8 +562,8 @@ export class TemplateArchiveProcessor {
             throw new Error('No executable logic found and LLM fallback is disabled');
         }
 
-        // validate outputs after execution (skip only the empty {} placeholder state)
-        if (triggerResponse.state && Object.keys(triggerResponse.state).length > 0) serializer.fromJSON(triggerResponse.state);
+        // validate outputs after execution
+        this.validateOutputState(serializer, triggerResponse.state, 'trigger');
         if (triggerResponse.result) serializer.fromJSON(triggerResponse.result);
         if (triggerResponse.events && Array.isArray(triggerResponse.events)) {
             this.populateObligationBackReferences(triggerResponse.events, data);
@@ -548,7 +571,6 @@ export class TemplateArchiveProcessor {
         }
 
         // enforce the runtime class hierarchy on the outputs
-        this.assertRuntimeHierarchy(triggerResponse.state, RUNTIME_STATE_FQN, 'state');
         this.assertRuntimeHierarchy(triggerResponse.result, RUNTIME_RESPONSE_FQN, 'response');
         if (triggerResponse.events && Array.isArray(triggerResponse.events)) {
             triggerResponse.events.forEach(e => this.assertRuntimeHierarchy(e, BASE_EVENT_FQN, 'event'));
@@ -588,13 +610,8 @@ export class TemplateArchiveProcessor {
             throw new Error('No executable logic found and LLM fallback is disabled');
         }
 
-        // validate outputs after execution. A stateless template returns an empty
-        // placeholder state ({}); skip only that - any other state is validated normally.
-        if (initResponse.state && Object.keys(initResponse.state).length > 0) serializer.fromJSON(initResponse.state);
-
-        // enforce the runtime class hierarchy on the output state (skipped for the empty
-        // state of a stateless template, which has no $class)
-        this.assertRuntimeHierarchy(initResponse.state, RUNTIME_STATE_FQN, 'state');
+        // validate outputs after execution
+        this.validateOutputState(serializer, initResponse.state, 'init');
 
         return initResponse;
     }

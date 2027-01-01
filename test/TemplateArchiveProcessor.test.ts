@@ -396,14 +396,67 @@ export default UnicodeLogic;
     });
 
     it('init does not throw for a stateless template (empty placeholder state)', async () => {
-        const template = await loadTemplate();
+        const template = await Template.fromDirectory('test/archives/inherited-init', { offline: true });
+        expect(template.isStateful()).toBe(false);
         const templateArchiveProcessor = new TemplateArchiveProcessor(template);
         // A stateless template (logic inherits the default `init`) yields the empty placeholder `{ state: {} }`.
         // init() must not try to serialize/validate that classless placeholder.
         jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptInit: () => Promise<InitResult> },
             'executeTypeScriptInit').mockResolvedValue({ state: {} });
-        const response = await templateArchiveProcessor.init(VALID_DATA);
+        const response = await templateArchiveProcessor.init({
+            $class: 'org.example@0.0.1.TemplateModel',
+            clauseId: 'test',
+            $identifier: 'test',
+            name: 'World'
+        });
         expect(response.state).toEqual({});
+    });
+
+    test.each([
+        ['missing', undefined],
+        ['null', null],
+        ['array', []],
+        ['empty object', {}],
+    ])('init rejects %s state for a stateful template', async (_label, invalidState) => {
+        const template = await loadTemplate();
+        expect(template.isStateful()).toBe(true);
+        const templateArchiveProcessor = new TemplateArchiveProcessor(template);
+        jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptInit: () => Promise<InitResult> },
+            'executeTypeScriptInit').mockResolvedValue({ state: invalidState } as unknown as InitResult);
+        await expect(templateArchiveProcessor.init(VALID_DATA))
+            .rejects.toThrow(/Invalid init result: stateful templates must return a non-empty state object/i);
+    });
+
+    test.each([
+        ['missing', undefined],
+        ['null', null],
+        ['array', []],
+        ['empty object', {}],
+    ])('trigger rejects %s state for a stateful template', async (_label, invalidState) => {
+        const template = await loadTemplate();
+        expect(template.isStateful()).toBe(true);
+        const templateArchiveProcessor = new TemplateArchiveProcessor(template);
+        const { state: priorState } = await templateArchiveProcessor.init(VALID_DATA);
+        const request = {
+            '$class': 'io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyRequest',
+            'forceMajeure': false,
+            'agreedDelivery': '2017-10-07T16:38:01.412Z',
+            'goodsValue': 100,
+            '$timestamp': '2017-10-07T16:38:01.412Z'
+        };
+        jest.spyOn(templateArchiveProcessor as unknown as { executeTypeScriptTrigger: () => Promise<TriggerResult> },
+            'executeTypeScriptTrigger').mockResolvedValue({
+            result: {
+                '$class': 'io.clause.latedeliveryandpenalty@0.1.0.LateDeliveryAndPenaltyResponse',
+                'penalty': 0,
+                'buyerMayTerminate': false,
+                '$timestamp': '2017-10-07T16:38:01.412Z'
+            },
+            state: invalidState,
+            events: []
+        } as unknown as TriggerResult);
+        await expect(templateArchiveProcessor.trigger(VALID_DATA, request, priorState))
+            .rejects.toThrow(/Invalid trigger result: stateful templates must return a non-empty state object/i);
     });
 
     it('does not exempt a non-empty state that is missing $class (only {} is skipped)', async () => {
