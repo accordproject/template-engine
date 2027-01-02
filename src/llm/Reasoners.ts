@@ -583,6 +583,10 @@ export class AnthropicReasoner extends BaseReasoner {
       throw new Error('Anthropic refused to produce structured output for this request');
     }
 
+    if (response.stop_reason === 'schema_enforcement_failed') {
+      throw new Error('Anthropic schema enforcement failed; the response was discarded');
+    }
+
     // An exhausted budget surfaces as truncated JSON; report it as such rather
     // than leaving the caller with a JSON.parse syntax error.
     if (response.stop_reason === 'max_tokens') {

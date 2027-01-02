@@ -82,6 +82,92 @@ function createRetryExecutor(retries: number | undefined): RetryExecutorHarness 
     return executor;
 }
 
+/**
+ * Builds a stand-in for the `@anthropic-ai/sdk` module with a fixed message
+ * response.
+ * @param response - message response returned by the fake client
+ * @returns the fake module and the spy recording client construction
+ */
+function fakeAnthropicModule(response: unknown) {
+    class FakeAnthropic {
+        messages = {
+            create: jest.fn(async () => response),
+        };
+    }
+    return { default: FakeAnthropic };
+}
+
+function createAnthropicReasoner(response: unknown) {
+    const loader = jest.fn<ReturnType<SdkLoader>, []>(async () => fakeAnthropicModule(response));
+    return new AnthropicReasoner(
+        { provider: 'anthropic', apiKey: 'test-key', model: 'test-model' },
+        loader
+    );
+}
+
+describe('Anthropic reasoner termination handling', () => {
+    test.each([
+        ['valid JSON', '{"approved":true,"amount":100}'],
+        ['arbitrary content', 'not JSON and not structured output'],
+    ])('rejects schema_enforcement_failed with %s content', async (_label, content) => {
+        const reasoner = createAnthropicReasoner({
+            stop_reason: 'schema_enforcement_failed',
+            content: [{ type: 'text', text: content }],
+        });
+
+        await expect(reasoner.complete(MESSAGES)).rejects.toThrow(
+            'Anthropic schema enforcement failed; the response was discarded'
+        );
+    });
+
+    test('checks schema enforcement failure before accessing response content', async () => {
+        const response = {
+            stop_reason: 'schema_enforcement_failed',
+            get content(): never {
+                throw new Error('response content should not be accessed');
+            },
+        };
+        const reasoner = createAnthropicReasoner(response);
+
+        await expect(reasoner.complete(MESSAGES)).rejects.toThrow(
+            'Anthropic schema enforcement failed; the response was discarded'
+        );
+    });
+
+    test('preserves refusal handling', async () => {
+        const reasoner = createAnthropicReasoner({
+            stop_reason: 'refusal',
+            content: [{ type: 'text', text: 'refused' }],
+        });
+
+        await expect(reasoner.complete(MESSAGES)).rejects.toThrow(
+            'Anthropic refused to produce structured output for this request'
+        );
+    });
+
+    test('preserves max_tokens handling', async () => {
+        const reasoner = createAnthropicReasoner({
+            stop_reason: 'max_tokens',
+            content: [{ type: 'text', text: '{"incomplete":' }],
+        });
+
+        await expect(reasoner.complete(MESSAGES)).rejects.toThrow(
+            'Anthropic response hit the 16000-token limit before completing.'
+        );
+    });
+
+    test('returns text for a successful response', async () => {
+        const reasoner = createAnthropicReasoner({
+            stop_reason: 'end_turn',
+            content: [{ type: 'text', text: '{"approved":true,"amount":100}' }],
+        });
+
+        await expect(reasoner.complete(MESSAGES)).resolves.toEqual({
+            content: '{"approved":true,"amount":100}',
+        });
+    });
+});
+
 describe('LLM retry configuration', () => {
     test('undefined retries use one retry', async () => {
         const executor = createRetryExecutor(undefined);
