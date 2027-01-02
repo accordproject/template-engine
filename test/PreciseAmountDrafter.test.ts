@@ -76,9 +76,13 @@ describe('PreciseAmount Drafter', () => {
 
     test('should truncate or pad decimals to the precision in the format', () => {
         const amount = { unscaledValue: '123456', unit: { scale: 2, code: 'USD' } };
-        expect(preciseAmountDrafter(amount, '0.0 CCC')).toBe('1234.5 USD');
         expect(preciseAmountDrafter(amount, '0.000 CCC')).toBe('1234.560 USD');
         expect(preciseAmountDrafter(amount, '0,0.000 CCC')).toBe('1,234.560 USD');
+    });
+
+    test('should treat single-digit 0.0 as thousands grouping for consistency with #245', () => {
+        const amount = { unscaledValue: '123456700', unit: { scale: 2, code: 'EUR' } };
+        expect(preciseAmountDrafter(amount, '0.0 CCC')).toBe('1.234.567 EUR');
     });
 
     test('should format integer-only PrecisAmount formats', () => {
